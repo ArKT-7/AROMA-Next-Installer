@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include <fcntl.h>
 #include <dirent.h>
+#include <sys/ioctl.h>
 #include <sys/poll.h>
 #include <linux/input.h>
 #include <pthread.h>
@@ -108,45 +109,159 @@ float vibrate_rate = 0.5;
 void set_vibrate_rate(byte rate) {
   vibrate_rate = ((float) rate) / 10;
 }
-//-- VIBRATE FUNCTION
-int vibrate(int timeout_ms) {
-  if (vibrate_rate == 0) {
-    // NO VIBRATE
-    return 0;
-  }
-  
-  char str[20];
-  int fd;
-  int len;
-  ssize_t ret;
-  int scaled = (int) round((float) timeout_ms * vibrate_rate);
-  if (scaled <= 0) {
-    return 0;
-  }
-  len = snprintf(str, sizeof(str), "%d", scaled);
 
-  fd = open("/sys/class/timed_output/vibrator/enable", O_WRONLY);
-  if (fd >= 0) {
-    ret = write(fd, str, len);
+/* ---- 3-Tier Haptic Driver Probing -----------------------------------------
+ * Tier 1: Linux evdev Force-Feedback (EV_FF / FF_RUMBLE) on /dev/input/event*
+ * Tier 2: LED vibrator sysfs (/sys/class/leds/vibrator/{duration,activate|state})
+ * Tier 3: Legacy timed_output (/sys/class/timed_output/vibrator/enable)
+ * If no vibrator driver is exposed by the recovery kernel, ani_haptics_available()
+ * returns 0 so the UI hides the Haptics toggle cleanly.
+ * ------------------------------------------------------------------------- */
+#define ANI_HAPTIC_BIT(bit, arr) (((arr)[(bit) / 8] >> ((bit) % 8)) & 1)
+static pthread_mutex_t ani_haptic_lock = PTHREAD_MUTEX_INITIALIZER;
+static int ani_haptic_tier = -1; /* -1=unprobed, 0=none, 1=evdev_ff, 2=leds, 3=timed_output */
+static int ani_haptic_ff_fd = -1;
+static int ani_haptic_ff_id = -1;
+static int ani_haptic_led_mode = 0; /* 1=activate, 2=state */
+
+static void ani_haptics_probe_locked(void) {
+  if (ani_haptic_tier >= 0) {
+    return;
+  }
+  ani_haptic_tier = 0;
+
+  /* Tier 1: evdev EV_FF (modern Qualcomm QTI / Pixel / Samsung haptics) */
+  int i;
+  for (i = 0; i < 32; i++) {
+    char path[64];
+    snprintf(path, sizeof(path), "/dev/input/event%d", i);
+    int fd = open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) continue;
+
+    unsigned char evbits[(EV_MAX / 8) + 1];
+    unsigned char ffbits[(FF_MAX / 8) + 1];
+    memset(evbits, 0, sizeof(evbits));
+    memset(ffbits, 0, sizeof(ffbits));
+    int num_effects = 0;
+    if (ioctl(fd, EVIOCGBIT(0, sizeof(evbits)), evbits) >= 0 &&
+        ANI_HAPTIC_BIT(EV_FF, evbits) &&
+        ioctl(fd, EVIOCGBIT(EV_FF, sizeof(ffbits)), ffbits) >= 0 &&
+        ANI_HAPTIC_BIT(FF_RUMBLE, ffbits) &&
+        ioctl(fd, EVIOCGEFFECTS, &num_effects) >= 0 &&
+        num_effects > 0) {
+      ani_haptic_ff_fd = fd;
+      ani_haptic_ff_id = -1;
+      ani_haptic_tier = 1;
+      return;
+    }
     close(fd);
-    return (ret < 0) ? -1 : 0;
   }
 
-  /* Modern Android kernels (LED vibrator class) */
-  fd = open("/sys/class/leds/vibrator/duration", O_WRONLY);
-  if (fd >= 0) {
-    ret = write(fd, str, len);
-    close(fd);
-    if (ret >= 0) {
-      int afd = open("/sys/class/leds/vibrator/activate", O_WRONLY);
-      if (afd >= 0) {
-        ret = write(afd, "1", 1);
-        close(afd);
-        return (ret < 0) ? -1 : 0;
-      }
+  /* Tier 2: /sys/class/leds/vibrator */
+  if (access("/sys/class/leds/vibrator/duration", W_OK) == 0) {
+    if (access("/sys/class/leds/vibrator/activate", W_OK) == 0) {
+      ani_haptic_led_mode = 1;
+      ani_haptic_tier = 2;
+      return;
+    }
+    if (access("/sys/class/leds/vibrator/state", W_OK) == 0) {
+      ani_haptic_led_mode = 2;
+      ani_haptic_tier = 2;
+      return;
     }
   }
 
+  /* Tier 3: /sys/class/timed_output/vibrator/enable */
+  if (access("/sys/class/timed_output/vibrator/enable", W_OK) == 0) {
+    ani_haptic_tier = 3;
+    return;
+  }
+}
+
+byte ani_haptics_available(void) {
+  pthread_mutex_lock(&ani_haptic_lock);
+  ani_haptics_probe_locked();
+  byte avail = (ani_haptic_tier > 0) ? 1 : 0;
+  pthread_mutex_unlock(&ani_haptic_lock);
+  return avail;
+}
+
+//-- VIBRATE FUNCTION
+int vibrate(int timeout_ms) {
+  if (vibrate_rate == 0 || !ani_settings_get_haptics() || timeout_ms <= 0) {
+    return 0;
+  }
+
+  int scaled = (int) round((float) timeout_ms * vibrate_rate);
+  if (scaled < 10) {
+    scaled = (timeout_ms < 10) ? timeout_ms : 10;
+  }
+  if (scaled > 500) {
+    scaled = 500;
+  }
+
+  pthread_mutex_lock(&ani_haptic_lock);
+  ani_haptics_probe_locked();
+
+  if (ani_haptic_tier == 1 && ani_haptic_ff_fd >= 0) {
+    struct ff_effect eff;
+    memset(&eff, 0, sizeof(eff));
+    eff.type = FF_RUMBLE;
+    eff.id   = (short) ani_haptic_ff_id;
+    eff.u.rumble.strong_magnitude = 0x6000;
+    eff.u.rumble.weak_magnitude   = 0x4000;
+    eff.replay.length = (unsigned short) scaled;
+    eff.replay.delay  = 0;
+    if (ioctl(ani_haptic_ff_fd, EVIOCSFF, &eff) == 0) {
+      ani_haptic_ff_id = eff.id;
+      struct input_event play;
+      memset(&play, 0, sizeof(play));
+      play.type  = EV_FF;
+      play.code  = (unsigned short) eff.id;
+      play.value = 1;
+      ssize_t w = write(ani_haptic_ff_fd, &play, sizeof(play));
+      pthread_mutex_unlock(&ani_haptic_lock);
+      return (w < 0) ? -1 : 0;
+    }
+    pthread_mutex_unlock(&ani_haptic_lock);
+    return -1;
+  }
+
+  char str[20];
+  int len = snprintf(str, sizeof(str), "%d", scaled);
+  ssize_t ret = -1;
+
+  if (ani_haptic_tier == 2) {
+    int fd = open("/sys/class/leds/vibrator/duration", O_WRONLY);
+    if (fd >= 0) {
+      ret = write(fd, str, (size_t) len);
+      close(fd);
+      if (ret >= 0) {
+        const char * act_path = (ani_haptic_led_mode == 2)
+                                  ? "/sys/class/leds/vibrator/state"
+                                  : "/sys/class/leds/vibrator/activate";
+        int afd = open(act_path, O_WRONLY);
+        if (afd >= 0) {
+          ret = write(afd, "1", 1);
+          close(afd);
+        }
+      }
+    }
+    pthread_mutex_unlock(&ani_haptic_lock);
+    return (ret < 0) ? -1 : 0;
+  }
+
+  if (ani_haptic_tier == 3) {
+    int fd = open("/sys/class/timed_output/vibrator/enable", O_WRONLY);
+    if (fd >= 0) {
+      ret = write(fd, str, (size_t) len);
+      close(fd);
+    }
+    pthread_mutex_unlock(&ani_haptic_lock);
+    return (ret < 0) ? -1 : 0;
+  }
+
+  pthread_mutex_unlock(&ani_haptic_lock);
   return -1;
 }
 
@@ -295,6 +410,16 @@ int ev_init() {
 void ev_exit(void) {
   evthread_active = 0;
   aipRelease();
+  pthread_mutex_lock(&ani_haptic_lock);
+  if (ani_haptic_ff_fd >= 0) {
+    if (ani_haptic_ff_id >= 0) {
+      ioctl(ani_haptic_ff_fd, EVIOCRMFF, ani_haptic_ff_id);
+      ani_haptic_ff_id = -1;
+    }
+    close(ani_haptic_ff_fd);
+    ani_haptic_ff_fd = -1;
+  }
+  pthread_mutex_unlock(&ani_haptic_lock);
 }
 
 //-- SEND ATOUCH CUSTOM MESSAGE
@@ -326,6 +451,34 @@ void ui_clear_key_queue() {
   }
 }
 
+/* ---- Touch Coordinate Rotation Override (0 / 90 / 180 / 270 deg) ---------- */
+static void ev_apply_touch_rot(int * x, int * y) {
+  int rot = ani_settings_get_touch_rot();
+  if (rot == 0) return;
+  int w = agw();
+  int h = agh();
+  if (w <= 1 || h <= 1) return;
+  int rx = *x;
+  int ry = *y;
+  if (rx < 0) rx = 0;
+  if (rx >= w) rx = w - 1;
+  if (ry < 0) ry = 0;
+  if (ry >= h) ry = h - 1;
+  int nx = rx, ny = ry;
+  if (rot == 90) {
+    nx = (int)(((long long)(h - 1 - ry) * (w - 1)) / (h - 1));
+    ny = (int)(((long long) rx * (h - 1)) / (w - 1));
+  } else if (rot == 180) {
+    nx = w - 1 - rx;
+    ny = h - 1 - ry;
+  } else if (rot == 270) {
+    nx = (int)(((long long) ry * (w - 1)) / (h - 1));
+    ny = (int)(((long long)(w - 1 - rx) * (h - 1)) / (w - 1));
+  }
+  *x = nx;
+  *y = ny;
+}
+
 //-- Wait For Key
 int ui_wait_key() {
   pthread_mutex_lock(&key_queue_mutex);
@@ -345,6 +498,7 @@ int ui_wait_key() {
     evtouch_x     = evtouch_q[0].x;
     evtouch_y     = evtouch_q[0].y;
     evtouch_state = evtouch_q[0].state;
+    ev_apply_touch_rot(&evtouch_x, &evtouch_y);
     evtouch_q_len--;
     if (evtouch_q_len > 0) {
       memmove(&evtouch_q[0], &evtouch_q[1], sizeof(ATOUCH_QITEM) * (size_t) evtouch_q_len);
@@ -359,10 +513,44 @@ int ui_wait_key() {
 int atouch_wait(ATEV * atev) {
   return atouch_wait_ex(atev, 0);
 }
-static int volume_down_pressed = 0;
-static int power_key_pressed = 0;
+static volatile int volume_down_pressed = 0;
+static volatile int volume_up_pressed   = 0;
+static volatile int power_key_pressed   = 0;
+static volatile unsigned int rot_combo_gen = 0;
+
+static void * aroma_rot_combo_thread(void * arg) {
+  unsigned int my_gen = (unsigned int)(uintptr_t) arg;
+  int elapsed_ms = 0;
+  while (elapsed_ms < 3000) {
+    usleep(100000);
+    elapsed_ms += 100;
+    if (rot_combo_gen != my_gen || !volume_up_pressed || !volume_down_pressed || power_key_pressed) {
+      return NULL;
+    }
+  }
+  if (rot_combo_gen == my_gen && volume_up_pressed == 1 && volume_down_pressed == 1 && !power_key_pressed) {
+    volume_up_pressed   = 2;
+    volume_down_pressed = 2;
+    int deg = ani_settings_cycle_touch_rot();
+    LOGS("Touch Rotation Override cycled to %d deg (Vol+ + Vol- 3s combo)\n", deg);
+    vibrate(35);
+    ani_audio_play("ok");
+    usleep(80000);
+    vibrate(35);
+  }
+  return NULL;
+}
+
+static void aroma_start_rot_combo_timer(void) {
+  unsigned int g = ++rot_combo_gen;
+  pthread_t t;
+  if (pthread_create(&t, NULL, aroma_rot_combo_thread, (void *)(uintptr_t) g) == 0) {
+    pthread_detach(t);
+  }
+}
 
 static void aroma_do_screenshot() {
+  rot_combo_gen++;
   vibrate(30);
   LOGS("PRINT SCREEN...\n");
   ag_takescreenshoot();
@@ -412,6 +600,25 @@ int atouch_wait_ex(ATEV * atev, byte calibratingtouch) {
         }
       }
     }
+    else if (key == KEY_VOLUMEUP) {
+      if (atev->d) {
+        if (volume_up_pressed != 2) {
+          volume_up_pressed = 1;
+          if (volume_down_pressed == 1 && !power_key_pressed) {
+            aroma_start_rot_combo_timer();
+          }
+        }
+        continue;
+      }
+      else {
+        int was = volume_up_pressed;
+        volume_up_pressed = 0;
+        rot_combo_gen++;
+        if (was == 2) {
+          continue;
+        }
+      }
+    }
     else if (key == KEY_VOLUMEDOWN) {
       if (atev->d) {
         if (power_key_pressed) {
@@ -423,12 +630,16 @@ int atouch_wait_ex(ATEV * atev, byte calibratingtouch) {
         }
         else if (volume_down_pressed != 2) {
           volume_down_pressed = 1;
+          if (volume_up_pressed == 1) {
+            aroma_start_rot_combo_timer();
+          }
         }
         continue;
       }
       else {
         int was = volume_down_pressed;
         volume_down_pressed = 0;
+        rot_combo_gen++;
         if (was == 2) {
           continue;
         }
@@ -436,6 +647,7 @@ int atouch_wait_ex(ATEV * atev, byte calibratingtouch) {
     }
     else if (key == KEY_POWER) {
       if (atev->d) {
+        rot_combo_gen++;
         if (volume_down_pressed) {
           if (volume_down_pressed == 1) {
             aroma_do_screenshot();

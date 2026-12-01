@@ -184,13 +184,16 @@ summary(
 );
 
 #-- Step 12: Simulated Installation Progress
+setvar("demo_net", net_status("0"));
+sound("ok");
 ini_set("text_next", "Run Demo Install");
 viewbox(
     "Ready for Demo Install",
     "This runs the safe sample updater-script (no system files are modified).\n\n" +
     "• <b>Profile Tag (inputbox):</b> " + prop("profile.prop", "profile_tag") + "\n" +
     "• <b>ZRAM Slider Value:</b> " + prop("tuning.prop", "zram_mb") + " MB\n" +
-    "• <b>Theme / Accent:</b> " + ini_get("theme") + " / " + ini_get("accent") + "\n\n" +
+    "• <b>Theme / Accent:</b> " + ini_get("theme") + " / " + ini_get("accent") + "\n" +
+    "• <b>Network / USB-C LAN:</b> " + getvar("demo_net") + " (" + ini_get("net_iface") + ")\n\n" +
     "Press <b>Run Demo Install</b> to test the progress bar and live log view.",
     "@install"
 );
@@ -203,10 +206,11 @@ install(
     "Demo installation completed safely."
 );
 
+sound("done");
 ini_set("text_next", "Finish");
 viewbox(
     "Demo Complete",
-    "You have completed the <b>AROMA-Next-Installer V26.11 RC5</b> Full Feature Showcase!\n\n" +
+    "You have completed the <b>AROMA-Next-Installer V26.12 RC1</b> Full Feature Showcase!\n\n" +
     "Press <b>Finish</b> to return to Recovery.",
     "@confirm"
 );

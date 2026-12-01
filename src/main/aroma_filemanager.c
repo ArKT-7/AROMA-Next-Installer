@@ -35,6 +35,7 @@
 #include <sys/mount.h>
 #include <sys/reboot.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/syscall.h>
 #include <sys/types.h>
 #include <sys/utsname.h>
@@ -1566,6 +1567,559 @@ static void afm_export_diagnostics(AWINDOWP parent) {
   }
 }
 
+/* ---- Rescue Toolkit: Highlighted Log Viewer & Exporter ---- */
+static byte afm_mkdir_p_simple(const char * path) {
+  char tmp[AFM_PATH_MAX];
+  snprintf(tmp, sizeof(tmp), "%s", path);
+  size_t len = strlen(tmp);
+  if (len == 0) return 0;
+  if (tmp[len - 1] == '/') tmp[len - 1] = '\0';
+  char * p;
+  for (p = tmp + 1; *p; p++) {
+    if (*p == '/') {
+      *p = '\0';
+      mkdir(tmp, 0755);
+      *p = '/';
+    }
+  }
+  if (mkdir(tmp, 0755) != 0 && errno != EEXIST) {
+    return afm_dir_exists(tmp);
+  }
+  return 1;
+}
+
+static const char * afm_ani_root_dir(void) {
+  if (access("/sdcard", W_OK) == 0) return "/sdcard/ANI";
+  if (access("/data/media/0", W_OK) == 0) return "/data/media/0/ANI";
+  return "/tmp/ANI";
+}
+
+static byte afm_ci_contains(const char * hay, const char * needle) {
+  if (!hay || !needle || !needle[0]) return 0;
+  size_t nlen = strlen(needle);
+  const char * p;
+  for (p = hay; *p; p++) {
+    size_t k = 0;
+    while (k < nlen && p[k] && tolower((unsigned char) p[k]) == tolower((unsigned char) needle[k])) {
+      k++;
+    }
+    if (k == nlen) return 1;
+  }
+  return 0;
+}
+
+static char * afm_highlight_log_tail(const char * raw, size_t raw_len) {
+  const size_t max_tail = 28 * 1024;
+  const char * start = raw;
+  size_t len = raw_len;
+  if (len > max_tail) {
+    start = raw + (len - max_tail);
+    const char * nl = strchr(start, '\n');
+    if (nl && (size_t)(nl - raw) < raw_len) {
+      start = nl + 1;
+    }
+    len = (size_t)((raw + raw_len) - start);
+  }
+
+  size_t cap = len * 2 + 4096;
+  char * out = (char *) malloc(cap);
+  if (!out) return NULL;
+  size_t pos = 0;
+
+  if (start > raw) {
+    pos += (size_t) snprintf(out + pos, cap - pos, "<#90CAF9>[Showing last ~28 KB of log]</#>\n\n");
+  }
+
+  const char * p = start;
+  const char * end = start + len;
+  while (p < end && pos + 64 < cap) {
+    const char * nl = (const char *) memchr(p, '\n', (size_t)(end - p));
+    size_t lsz = nl ? (size_t)(nl - p) : (size_t)(end - p);
+    char line[512];
+    size_t csz = (lsz < sizeof(line) - 1) ? lsz : (sizeof(line) - 1);
+    memcpy(line, p, csz);
+    line[csz] = '\0';
+    while (csz > 0 && line[csz - 1] == '\r') line[--csz] = '\0';
+
+    /* Neutralize '<' so raw kernel <6> prefixes don't break AROMA rich-text tags */
+    size_t j;
+    for (j = 0; j < csz; j++) {
+      if (line[j] == '<') line[j] = '[';
+      else if (line[j] == '>') line[j] = ']';
+    }
+
+    byte is_err = (afm_ci_contains(line, "error") ||
+                   afm_ci_contains(line, "fail") ||
+                   afm_ci_contains(line, "fatal") ||
+                   afm_ci_contains(line, "panic") ||
+                   afm_ci_contains(line, "avc: denied") ||
+                   afm_ci_contains(line, "segfault"));
+    byte is_warn = (!is_err && afm_ci_contains(line, "warn"));
+
+    if (is_err) {
+      pos += (size_t) snprintf(out + pos, cap - pos, "<#EF5350>%s</#>\n", line);
+    }
+    else if (is_warn) {
+      pos += (size_t) snprintf(out + pos, cap - pos, "<#FFA726>%s</#>\n", line);
+    }
+    else {
+      pos += (size_t) snprintf(out + pos, cap - pos, "%s\n", line);
+    }
+
+    p = nl ? (nl + 1) : end;
+  }
+  out[pos] = '\0';
+  return out;
+}
+
+static char * afm_read_cmd_output(const char * cmd, size_t max_bytes, size_t * out_len) {
+  FILE * p = popen(cmd, "r");
+  if (!p) return NULL;
+  char * buf = (char *) malloc(max_bytes + 1);
+  if (!buf) {
+    pclose(p);
+    return NULL;
+  }
+  size_t total = 0;
+  char chunk[4096];
+  size_t n;
+  while ((n = fread(chunk, 1, sizeof(chunk), p)) > 0) {
+    if (total + n <= max_bytes) {
+      memcpy(buf + total, chunk, n);
+      total += n;
+    }
+    else {
+      if (n >= max_bytes) {
+        memcpy(buf, chunk + (n - max_bytes), max_bytes);
+        total = max_bytes;
+      }
+      else {
+        size_t keep = max_bytes - n;
+        memmove(buf, buf + (total - keep), keep);
+        memcpy(buf + keep, chunk, n);
+        total = max_bytes;
+      }
+    }
+  }
+  pclose(p);
+  buf[total] = '\0';
+  if (out_len) *out_len = total;
+  return buf;
+}
+
+static byte afm_find_pstore_file(char * out_path, size_t out_sz) {
+  static const char * direct[] = {
+    "/sys/fs/pstore/console-ramoops-0",
+    "/sys/fs/pstore/console-ramoops",
+    "/sys/fs/pstore/dmesg-ramoops-0",
+    NULL
+  };
+  int i;
+  for (i = 0; direct[i]; i++) {
+    if (file_exists(direct[i])) {
+      snprintf(out_path, out_sz, "%s", direct[i]);
+      return 1;
+    }
+  }
+  DIR * d = opendir("/sys/fs/pstore");
+  if (d) {
+    struct dirent * de;
+    while ((de = readdir(d)) != NULL) {
+      if (de->d_name[0] == '.') continue;
+      snprintf(out_path, out_sz, "/sys/fs/pstore/%s", de->d_name);
+      closedir(d);
+      return 1;
+    }
+    closedir(d);
+  }
+  return 0;
+}
+
+static void afm_log_viewer_menu(AWINDOWP parent) {
+  const char * items[4] = {
+    "View Recovery Log",
+    "View Kernel dmesg (live)",
+    "View Crash Log (pstore / ramoops)",
+    "Export All Logs to /sdcard/ANI/Logs/"
+  };
+  const char * descs[4] = {
+    "/tmp/recovery.log with ERROR/WARN color highlighting",
+    "Live kernel ring buffer with ERROR/WARN highlighting",
+    "Last kernel crash log from /sys/fs/pstore/console-ramoops*",
+    "Save recovery.log, dmesg, and pstore logs with timestamp"
+  };
+
+  int pick = afm_action_sheet(parent, "Log Viewer & Exporter", items, descs, 4);
+  if (pick < 0 || pick > 3) return;
+
+  if (pick == 0) {
+    const char * src = file_exists("/tmp/recovery.log") ? "/tmp/recovery.log"
+                     : (file_exists("/cache/recovery/last_log") ? "/cache/recovery/last_log" : NULL);
+    if (!src) {
+      aw_alert(parent, "No Recovery Log", "Neither /tmp/recovery.log nor /cache/recovery/last_log exists.", "@info", NULL);
+      return;
+    }
+    FILE * f = fopen(src, "rb");
+    if (!f) {
+      aw_alert(parent, "Unreadable", "Could not open recovery log.", "@alert", NULL);
+      return;
+    }
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    if (sz < 0) sz = 0;
+    long read_off = (sz > 65536) ? (sz - 65536) : 0;
+    size_t rsz = (size_t)(sz - read_off);
+    fseek(f, read_off, SEEK_SET);
+    char * raw = (char *) malloc(rsz + 1);
+    if (raw) {
+      size_t got = fread(raw, 1, rsz, f);
+      raw[got] = '\0';
+      char * rich = afm_highlight_log_tail(raw, got);
+      if (rich) {
+        aw_textdialog(parent, (char *) src, rich, "Close");
+        free(rich);
+      }
+      free(raw);
+    }
+    fclose(f);
+  }
+  else if (pick == 1) {
+    size_t dlen = 0;
+    char * raw = afm_read_cmd_output("dmesg 2>&1", 65536, &dlen);
+    if (!raw || dlen == 0) {
+      free(raw);
+      aw_alert(parent, "dmesg Unavailable", "Kernel dmesg returned no output or permission was denied.", "@alert", NULL);
+      return;
+    }
+    char * rich = afm_highlight_log_tail(raw, dlen);
+    free(raw);
+    if (rich) {
+      aw_textdialog(parent, "Kernel dmesg (Highlighted)", rich, "Close");
+      free(rich);
+    }
+  }
+  else if (pick == 2) {
+    char ppath[256] = "";
+    if (!afm_find_pstore_file(ppath, sizeof(ppath))) {
+      aw_alert(parent, "No Crash Logs", "No files found under /sys/fs/pstore/ (no recent kernel panic).", "@info", NULL);
+      return;
+    }
+    FILE * f = fopen(ppath, "rb");
+    if (!f) {
+      aw_alert(parent, "Unreadable", ppath, "@alert", NULL);
+      return;
+    }
+    char * raw = (char *) malloc(65537);
+    if (raw) {
+      size_t got = fread(raw, 1, 65536, f);
+      raw[got] = '\0';
+      char * rich = afm_highlight_log_tail(raw, got);
+      if (rich) {
+        aw_textdialog(parent, ppath, rich, "Close");
+        free(rich);
+      }
+      free(raw);
+    }
+    fclose(f);
+  }
+  else if (pick == 3) {
+    char dir[AFM_PATH_MAX];
+    snprintf(dir, sizeof(dir), "%s/Logs", afm_ani_root_dir());
+    if (!afm_mkdir_p_simple(dir)) {
+      aw_alert(parent, "Export Failed", "Could not create Logs directory (storage may be encrypted).", "@alert", NULL);
+      return;
+    }
+    time_t now = time(NULL);
+    struct tm tmv;
+    localtime_r(&now, &tmv);
+    char ts[32];
+    strftime(ts, sizeof(ts), "%Y%m%d_%H%M%S", &tmv);
+
+    int saved = 0;
+    char out[AFM_PATH_MAX];
+    if (file_exists("/tmp/recovery.log")) {
+      snprintf(out, sizeof(out), "%s/recovery_%s.log", dir, ts);
+      if (afm_copy_file("/tmp/recovery.log", out)) saved++;
+    }
+    {
+      size_t dlen = 0;
+      char * dm = afm_read_cmd_output("dmesg 2>&1", 256 * 1024, &dlen);
+      if (dm && dlen > 0) {
+        snprintf(out, sizeof(out), "%s/dmesg_%s.log", dir, ts);
+        FILE * f = fopen(out, "wb");
+        if (f) {
+          fwrite(dm, 1, dlen, f);
+          fclose(f);
+          saved++;
+        }
+      }
+      free(dm);
+    }
+    {
+      char ppath[256] = "";
+      if (afm_find_pstore_file(ppath, sizeof(ppath))) {
+        snprintf(out, sizeof(out), "%s/pstore_%s.log", dir, ts);
+        if (afm_copy_file(ppath, out)) saved++;
+      }
+    }
+    if (file_exists("/tmp/ani-drm.log")) {
+      snprintf(out, sizeof(out), "%s/ani-drm_%s.log", dir, ts);
+      if (afm_copy_file("/tmp/ani-drm.log", out)) saved++;
+    }
+    char msg[512];
+    snprintf(msg, sizeof(msg), "Exported <b>%d</b> log file(s) to:\n\n<b>%s</b>", saved, dir);
+    aw_alert(parent, "Logs Exported", msg, "@confirm", NULL);
+  }
+}
+
+/* ---- Rescue Toolkit: Partition / Slot Info & Raw Boot Image Backup ---- */
+static byte afm_find_block_part(const char * base, const char * slot, char * out, size_t out_sz) {
+  static const char * prefixes[] = {
+    "/dev/block/by-name",
+    "/dev/block/bootdevice/by-name",
+    "/dev/block/platform/soc/by-name",
+    NULL
+  };
+  int i;
+  if (slot && slot[0]) {
+    for (i = 0; prefixes[i]; i++) {
+      snprintf(out, out_sz, "%s/%s%s", prefixes[i], base, slot);
+      if (access(out, R_OK) == 0) return 1;
+    }
+  }
+  for (i = 0; prefixes[i]; i++) {
+    snprintf(out, out_sz, "%s/%s", prefixes[i], base);
+    if (access(out, R_OK) == 0) return 1;
+  }
+  out[0] = '\0';
+  return 0;
+}
+
+static void afm_format_mount_free(const char * path, char * out, size_t out_sz) {
+  struct statvfs sv;
+  if (statvfs(path, &sv) != 0 || sv.f_blocks == 0) {
+    snprintf(out, out_sz, "unavailable");
+    return;
+  }
+  unsigned long long total = (unsigned long long) sv.f_blocks * (unsigned long long) sv.f_frsize;
+  unsigned long long avail = (unsigned long long) sv.f_bavail * (unsigned long long) sv.f_frsize;
+  char tbuf[32], abuf[32];
+  afm_format_size((off_t) total, tbuf, sizeof(tbuf));
+  afm_format_size((off_t) avail, abuf, sizeof(abuf));
+  snprintf(out, out_sz, "%s free / %s total", abuf, tbuf);
+}
+
+static byte afm_dump_raw_partition(const char * src_dev, const char * dst_img, unsigned long long * out_bytes) {
+  int rfd = open(src_dev, O_RDONLY);
+  if (rfd < 0) return 0;
+  int wfd = open(dst_img, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (wfd < 0) {
+    close(rfd);
+    return 0;
+  }
+  unsigned char * buf = (unsigned char *) malloc(65536);
+  if (!buf) {
+    close(rfd);
+    close(wfd);
+    return 0;
+  }
+  unsigned long long total = 0;
+  const unsigned long long max_part = 256ULL * 1024ULL * 1024ULL;
+  byte ok = 1;
+  while (total < max_part) {
+    ssize_t n = read(rfd, buf, 65536);
+    if (n == 0) break;
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      ok = 0;
+      break;
+    }
+    ssize_t off = 0;
+    while (off < n) {
+      ssize_t w = write(wfd, buf + off, (size_t)(n - off));
+      if (w < 0) {
+        if (errno == EINTR) continue;
+        ok = 0;
+        break;
+      }
+      off += w;
+    }
+    if (!ok) break;
+    total += (unsigned long long) n;
+  }
+  free(buf);
+  close(rfd);
+  fsync(wfd);
+  close(wfd);
+  if (out_bytes) *out_bytes = total;
+  return (ok && total > 0) ? 1 : 0;
+}
+
+static void afm_partition_backup_menu(AWINDOWP parent) {
+  char slot[16] = "";
+  aui_get_slot_suffix(slot, sizeof(slot));
+  const char * active_slot   = (strcmp(slot, "_a") == 0) ? "Slot A (_a)"
+                             : ((strcmp(slot, "_b") == 0) ? "Slot B (_b)" : "Non-A/B (Single Slot)");
+  const char * inactive_slot = (strcmp(slot, "_a") == 0) ? "Slot B (_b)"
+                             : ((strcmp(slot, "_b") == 0) ? "Slot A (_a)" : "N/A");
+
+  char boot_dev[256] = "", init_boot_dev[256] = "", dtbo_dev[256] = "";
+  byte has_boot = afm_find_block_part("boot", slot, boot_dev, sizeof(boot_dev));
+  byte has_init = afm_find_block_part("init_boot", slot, init_boot_dev, sizeof(init_boot_dev));
+  byte has_dtbo = afm_find_block_part("dtbo", slot, dtbo_dev, sizeof(dtbo_dev));
+
+  const char * items[2] = {
+    "View Partition & Slot Info Card",
+    "1-Tap Raw Backup (boot + init_boot + dtbo)"
+  };
+  const char * descs[2] = {
+    "Inspect A/B slots, free /data & /sdcard storage, and boot block devices",
+    "Dump active-slot raw images to /sdcard/ANI/Backups/<slot>_timestamp/"
+  };
+  int pick = afm_action_sheet(parent, "Partitions & Boot Backup", items, descs, 2);
+  if (pick < 0 || pick > 1) return;
+
+  if (pick == 0) {
+    char data_free[96], sd_free[96];
+    afm_format_mount_free("/data", data_free, sizeof(data_free));
+    afm_format_mount_free((access("/sdcard", R_OK) == 0) ? "/sdcard" : "/data/media/0", sd_free, sizeof(sd_free));
+
+    char card[1536];
+    snprintf(card, sizeof(card),
+             "<b>A/B Slot Status</b>\n"
+             "  • Active Slot   : <b>%s</b>\n"
+             "  • Inactive Slot : %s\n\n"
+             "<b>Storage Capacity</b>\n"
+             "  • /data         : %s\n"
+             "  • /sdcard       : %s\n\n"
+             "<b>Active Boot Block Devices</b>\n"
+             "  • boot          : %s\n"
+             "  • init_boot     : %s\n"
+             "  • dtbo          : %s\n\n"
+             "<b>Hardware Capabilities</b>\n"
+             "  • Backlight     : %s\n"
+             "  • Haptics       : %s\n"
+             "  • ALSA Audio    : %s\n"
+             "  • Touch Rot     : %d deg",
+             active_slot, inactive_slot,
+             data_free, sd_free,
+             has_boot ? boot_dev : "(not found)",
+             has_init ? init_boot_dev : "(not present — Legacy / non-GKI)",
+             has_dtbo ? dtbo_dev : "(not present)",
+             ani_brightness_available() ? "Supported" : "Unavailable",
+             ani_haptics_available() ? "Supported" : "Unavailable",
+             ani_audio_available() ? "Supported" : "Unavailable",
+             ani_settings_get_touch_rot());
+    aw_textdialog(parent, "Partition & Slot Info", card, "Close");
+    return;
+  }
+
+  /* 1-Tap Raw Backup */
+  if (!has_boot && !has_init && !has_dtbo) {
+    aw_alert(parent, "No Boot Partitions", "Could not locate boot/init_boot/dtbo under /dev/block/by-name.", "@alert", NULL);
+    return;
+  }
+
+  char q[512];
+  snprintf(q, sizeof(q),
+           "Create a raw safety backup of active-slot images?\n\n"
+           "<b>Slot:</b> %s\n"
+           "<b>Targets:</b>%s%s%s\n\n"
+           "Saved to <b>%s/Backups/</b>.",
+           active_slot,
+           has_boot ? " boot" : "",
+           has_init ? " init_boot" : "",
+           has_dtbo ? " dtbo" : "",
+           afm_ani_root_dir());
+  if (!aw_confirm(parent, "Raw Boot Backup", q, "@confirm", "Backup Now", "Cancel")) {
+    return;
+  }
+
+  time_t now = time(NULL);
+  struct tm tmv;
+  localtime_r(&now, &tmv);
+  char ts[32];
+  strftime(ts, sizeof(ts), "%Y%m%d_%H%M%S", &tmv);
+
+  char dir[AFM_PATH_MAX];
+  snprintf(dir, sizeof(dir), "%s/Backups/slot%s_%s",
+           afm_ani_root_dir(), slot[0] ? slot : "_single", ts);
+  if (!afm_mkdir_p_simple(dir)) {
+    aw_alert(parent, "Backup Failed", "Cannot create backup folder (storage may be encrypted or read-only).", "@alert", NULL);
+    return;
+  }
+
+  ag_setbusy_withtext("Dumping boot images...");
+  char summary[1024];
+  size_t pos = (size_t) snprintf(summary, sizeof(summary), "<b>Backup Directory:</b>\n%s\n\n", dir);
+  int dumped = 0;
+
+  struct {
+    const char * name;
+    const char * dev;
+    byte avail;
+  } targets[3] = {
+    { "boot",      boot_dev,      has_boot },
+    { "init_boot", init_boot_dev, has_init },
+    { "dtbo",      dtbo_dev,      has_dtbo },
+  };
+
+  int ti;
+  for (ti = 0; ti < 3; ti++) {
+    if (!targets[ti].avail) continue;
+    char img[AFM_PATH_MAX];
+    snprintf(img, sizeof(img), "%s/%s%s.img", dir, targets[ti].name, slot);
+    unsigned long long bytes = 0;
+    if (afm_dump_raw_partition(targets[ti].dev, img, &bytes)) {
+      char sz[32];
+      afm_format_size((off_t) bytes, sz, sizeof(sz));
+      pos += (size_t) snprintf(summary + pos, sizeof(summary) - pos,
+                               "<#66BB6A>• %s%s.img — OK (%s)</#>\n",
+                               targets[ti].name, slot, sz);
+      dumped++;
+    }
+    else {
+      pos += (size_t) snprintf(summary + pos, sizeof(summary) - pos,
+                               "<#EF5350>• %s%s.img — FAILED</#>\n",
+                               targets[ti].name, slot);
+    }
+  }
+
+  ani_audio_play(dumped > 0 ? "done" : "warn");
+  aw_alert(parent, dumped > 0 ? "Boot Backup Complete" : "Boot Backup Failed",
+           summary, dumped > 0 ? "@confirm" : "@alert", NULL);
+}
+
+/* ---- Rescue Toolkit: USB-C LAN / Network Probe ---- */
+static void afm_network_probe_tool(AWINDOWP parent) {
+  ag_setbusy_withtext("Probing USB-C LAN / Network...");
+  char iface[96] = "";
+  byte online = ani_net_probe(1, iface, sizeof(iface));
+
+  char msg[768];
+  if (online) {
+    ani_audio_play("ok");
+    snprintf(msg, sizeof(msg),
+             "<#66BB6A><b>Internet Connection Active!</b></#>\n\n"
+             "<b>Interface:</b> %s\n"
+             "<b>Details:</b> %s\n\n"
+             "Online AROMA-Next modules can download assets directly in Recovery.",
+             iface, ani_net_last_detail());
+    aw_alert(parent, "Network Online", msg, "@confirm", NULL);
+  }
+  else {
+    ani_audio_play("warn");
+    snprintf(msg, sizeof(msg),
+             "<#EF5350><b>Offline — No USB-C LAN / Internet</b></#>\n\n"
+             "<b>Interface:</b> %s\n"
+             "<b>Details:</b> %s\n\n"
+             "If your recovery lacks USB-C Ethernet drivers, online modules <b>MUST</b> be installed in "
+             "<b>Android App Mode (BOOTMODE=1)</b> via Magisk, KernelSU, or APatch Manager.",
+             iface, ani_net_last_detail());
+    aw_alert(parent, "Network Offline", msg, "@alert", NULL);
+  }
+}
+
 /* Item action sheet for a file or folder. Returns 1 if directory should reload. */
 static byte afm_handle_item_actions(AWINDOWP parent, const char * cur_dir,
                                     const AFM_ENTRY * e, char * nav_target, size_t nav_sz) {
@@ -1871,7 +2425,7 @@ byte afm_run(AWINDOWP parent, const char * start_path) {
     int ent_cnt = 0;
     const char * sys_paths[16];
     int sys_cnt = 0;
-    int tool_codes[20];
+    int tool_codes[24];
     int tool_cnt = 0;
     int i;
 
@@ -1955,6 +2509,18 @@ byte afm_run(AWINDOWP parent, const char * start_path) {
       acmenu_add(menu, "Quick Reboot...",
                  "Reboot to System, Recovery, Bootloader, or Fastbootd", "@update");
       tool_codes[tool_cnt++] = 11;
+
+      acmenu_add(menu, "Log Viewer & Exporter...",
+                 "View recovery.log, live dmesg & pstore crash logs with ERROR/WARN highlighting", "@agreement");
+      tool_codes[tool_cnt++] = 14;
+
+      acmenu_add(menu, "Partition / Slot Info & Boot Backup...",
+                 "Inspect A/B slots, free storage & 1-tap raw boot / init_boot / dtbo backup", "@install");
+      tool_codes[tool_cnt++] = 15;
+
+      acmenu_add(menu, "Network / USB-C LAN Status",
+                 "Probe USB-C Ethernet adapter, request DHCP & test internet reachability", "@info");
+      tool_codes[tool_cnt++] = 16;
 
       acmenu_add(menu, "Backup Recovery Log",
                  "Save /tmp/recovery.log to /sdcard/AROMA-Next-recovery.log", "@agreement");
@@ -2247,6 +2813,15 @@ byte afm_run(AWINDOWP parent, const char * start_path) {
               break;
             case 13:
               afm_export_diagnostics(hWin);
+              break;
+            case 14:
+              afm_log_viewer_menu(hWin);
+              break;
+            case 15:
+              afm_partition_backup_menu(hWin);
+              break;
+            case 16:
+              afm_network_probe_tool(hWin);
               break;
           }
         }

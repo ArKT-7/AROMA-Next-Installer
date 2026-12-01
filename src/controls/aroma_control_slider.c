@@ -167,6 +167,8 @@ static void acslider_update_from_x(ACONTROLP ctl, int touch_x) {
   int next = acslider_clamp_snap(d, raw);
   if (next != d->val) {
     d->val = next;
+    vibrate(10);
+    ani_audio_play("tap");
   }
 }
 

@@ -32,12 +32,14 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <time.h>
 #include <unistd.h>
 #include <drm/drm.h>
 #include <drm/drm_fourcc.h>
@@ -114,6 +116,119 @@ typedef struct {
 
 static AROMA_DRM_CTX ag_drm = { .fd = -1 };
 static pthread_mutex_t ag_drm_lock = PTHREAD_MUTEX_INITIALIZER;
+static char ag_drm_card_path[64] = "/dev/dri/card0";
+
+/* ---- DRM/KMS First-Commit Auto-Watchdog ----------------------------------
+ * Guards the first DRM Atomic Commit / legacy SETCRTC against broken vendor
+ * display drivers that deadlock indefinitely in the kernel ioctl.
+ * If the commit does not return within ~1800 ms (override: AROMA_DRM_WATCHDOG_MS),
+ * writes diagnostics to /tmp/ani-drm.log and calls _exit(77) so update-binary
+ * switches cleanly to the native Volume-Key Selector (--volkey).
+ * ------------------------------------------------------------------------ */
+typedef struct {
+  pthread_t        tid;
+  pthread_mutex_t  mtx;
+  pthread_cond_t   cnd;
+  unsigned char    started;
+  unsigned char    done;
+  int              timeout_ms;
+  char             stage[48];
+  unsigned char    atomic_mode;
+} AROMA_DRM_WATCHDOG;
+
+static int ag_drm_watchdog_timeout_ms(void) {
+  const char * env = getenv("AROMA_DRM_WATCHDOG_MS");
+  if (env && env[0]) {
+    int v = atoi(env);
+    if (v <= 0) return 0; /* explicitly disabled */
+    if (v < 400) v = 400;
+    if (v > 15000) v = 15000;
+    return v;
+  }
+  return 1800;
+}
+
+static void * ag_drm_watchdog_thread(void * arg) {
+  AROMA_DRM_WATCHDOG * wd = (AROMA_DRM_WATCHDOG *) arg;
+  struct timespec ts;
+  clock_gettime(CLOCK_REALTIME, &ts);
+  long long nsec = (long long) ts.tv_nsec + ((long long) wd->timeout_ms * 1000000LL);
+  ts.tv_sec  += (time_t)(nsec / 1000000000LL);
+  ts.tv_nsec  = (long)(nsec % 1000000000LL);
+
+  pthread_mutex_lock(&wd->mtx);
+  while (!wd->done) {
+    int rc = pthread_cond_timedwait(&wd->cnd, &wd->mtx, &ts);
+    if (rc == ETIMEDOUT) {
+      break;
+    }
+  }
+  unsigned char is_done = wd->done;
+  pthread_mutex_unlock(&wd->mtx);
+
+  if (!is_done) {
+    FILE * fp = fopen("/tmp/ani-drm.log", "w");
+    if (fp) {
+      fprintf(fp,
+              "AROMA-Next DRM/KMS Watchdog Triggered\n"
+              "stage=%s\n"
+              "card=%s\n"
+              "inherited_fd=%u\n"
+              "conn_id=%u crtc_id=%u plane_id=%u\n"
+              "mode=%ux%u@%uHz fmt=0x%08x\n"
+              "atomic_mode=%u overlays=%d\n"
+              "timeout_ms=%d\n"
+              "action=exit(77) -> automatic --volkey fallback\n",
+              wd->stage, ag_drm_card_path, (unsigned) ag_drm.inherited_fd,
+              ag_drm.conn_id, ag_drm.crtc_id, ag_drm.prim_plane.plane_id,
+              ag_drm.width, ag_drm.height, ag_drm.mode.vrefresh, ag_drm.pixel_format,
+              (unsigned) wd->atomic_mode, ag_drm.extra_plane_count, wd->timeout_ms);
+      fclose(fp);
+    }
+    fprintf(stdout,
+            "aroma/e: DRM/KMS watchdog timeout (%dms) during %s on %s (conn=%u crtc=%u plane=%u %ux%u) -> exiting 77 for --volkey fallback\n",
+            wd->timeout_ms, wd->stage, ag_drm_card_path,
+            ag_drm.conn_id, ag_drm.crtc_id, ag_drm.prim_plane.plane_id,
+            ag_drm.width, ag_drm.height);
+    fflush(stdout);
+    fflush(stderr);
+    _exit(77);
+  }
+  return NULL;
+}
+
+static void ag_drm_watchdog_begin(AROMA_DRM_WATCHDOG * wd, const char * stage, unsigned char atomic_mode) {
+  memset(wd, 0, sizeof(*wd));
+  wd->timeout_ms = ag_drm_watchdog_timeout_ms();
+  if (wd->timeout_ms <= 0) {
+    return;
+  }
+  snprintf(wd->stage, sizeof(wd->stage), "%s", stage ? stage : "commit");
+  wd->atomic_mode = atomic_mode;
+  pthread_mutex_init(&wd->mtx, NULL);
+  pthread_cond_init(&wd->cnd, NULL);
+  if (pthread_create(&wd->tid, NULL, ag_drm_watchdog_thread, wd) == 0) {
+    wd->started = 1;
+  }
+  else {
+    pthread_cond_destroy(&wd->cnd);
+    pthread_mutex_destroy(&wd->mtx);
+  }
+}
+
+static void ag_drm_watchdog_end(AROMA_DRM_WATCHDOG * wd) {
+  if (!wd->started) {
+    return;
+  }
+  pthread_mutex_lock(&wd->mtx);
+  wd->done = 1;
+  pthread_cond_signal(&wd->cnd);
+  pthread_mutex_unlock(&wd->mtx);
+  pthread_join(wd->tid, NULL);
+  pthread_cond_destroy(&wd->cnd);
+  pthread_mutex_destroy(&wd->mtx);
+  wd->started = 0;
+}
 
 static int ag_drm_ioctl(int fd, unsigned long req, void * arg) {
   int r;
@@ -550,12 +665,18 @@ static unsigned char ag_drm_setup_atomic(uint32_t * io_fb_id) {
     if (a == 3 && ag_drm.prim_plane.saved_fb_id == 0) {
       continue;
     }
-    if (ag_drm_atomic_commit_internal(*io_fb_id, attempts[a].set_geom, attempts[a].inc_crtc,
-                                      attempts[a].inc_extra, 0, attempts[a].flags) == 0) {
+    AROMA_DRM_WATCHDOG wd;
+    ag_drm_watchdog_begin(&wd, "first-atomic-commit", a);
+    int rc = ag_drm_atomic_commit_internal(*io_fb_id, attempts[a].set_geom, attempts[a].inc_crtc,
+                                           attempts[a].inc_extra, 0, attempts[a].flags);
+    int saved_err = errno;
+    ag_drm_watchdog_end(&wd);
+    if (rc == 0) {
       ag_drm.atomic_mode = a;
       ok = 1;
       break;
     }
+    errno = saved_err;
     fprintf(stdout, "aroma/w: DRM Atomic commit attempt %u failed (errno=%d: %s)\n",
             a, errno, strerror(errno));
   }
@@ -966,7 +1087,13 @@ static unsigned char ag_drm_setup_card(int fd, unsigned char inherited) {
   setcrtc.count_connectors   = 1;
   setcrtc.mode               = ag_drm.mode;
   setcrtc.mode_valid         = 1;
-  if (ag_drm_ioctl(fd, DRM_IOCTL_MODE_SETCRTC, &setcrtc) != 0) {
+  AROMA_DRM_WATCHDOG wd;
+  ag_drm_watchdog_begin(&wd, "first-setcrtc", 0xFF);
+  int setcrtc_rc = ag_drm_ioctl(fd, DRM_IOCTL_MODE_SETCRTC, &setcrtc);
+  int setcrtc_err = errno;
+  ag_drm_watchdog_end(&wd);
+  if (setcrtc_rc != 0) {
+    errno = setcrtc_err;
     fprintf(stdout, "aroma/w: DRM_IOCTL_MODE_SETCRTC failed (errno=%d: %s)\n", errno, strerror(errno));
     return 0;
   }
@@ -1009,6 +1136,7 @@ unsigned char ag_drm_init(int * out_w, int * out_h, int * out_pitch, unsigned ch
   int inh_fd = ag_drm_find_inherited_fd(path, sizeof(path));
   if (inh_fd >= 0) {
     fprintf(stdout, "aroma/s: DRM: Found inherited fd=%d (%s)\n", inh_fd, path);
+    snprintf(ag_drm_card_path, sizeof(ag_drm_card_path), "%s", path);
     memset(&ag_drm, 0, sizeof(ag_drm));
     ag_drm.fd           = inh_fd;
     ag_drm.inherited_fd = 1;
@@ -1036,6 +1164,7 @@ unsigned char ag_drm_init(int * out_w, int * out_h, int * out_pitch, unsigned ch
     if (fd < 0) {
       continue;
     }
+    snprintf(ag_drm_card_path, sizeof(ag_drm_card_path), "%s", path);
     memset(&ag_drm, 0, sizeof(ag_drm));
     ag_drm.fd           = fd;
     ag_drm.inherited_fd = 0;

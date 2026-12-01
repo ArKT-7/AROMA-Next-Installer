@@ -523,3 +523,45 @@ aroma_mod_patch_file() {
   cp -f "$src_live" "$dst"
   sed -i "$sed_expr" "$dst"
 }
+
+# Verify internet connectivity for online modules (USB-C LAN in Recovery or Wi-Fi/Mobile in BOOTMODE=1).
+# Returns 0 if online, 1 if offline (and prints a clear BOOTMODE=1 installation instruction in Recovery).
+aroma_net_check() {
+  local ping_ok=0
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --connect-timeout 3 --max-time 5 -o /dev/null https://1.1.1.1/cdn-cgi/trace 2>/dev/null && ping_ok=1
+  fi
+  if [ "$ping_ok" != "1" ] && command -v ping >/dev/null 2>&1; then
+    ping -c 1 -W 2 1.1.1.1 >/dev/null 2>&1 && ping_ok=1
+  fi
+  if [ "$ping_ok" = "1" ]; then
+    return 0
+  fi
+
+  # In Recovery (BOOTMODE != true/1), attempt USB-C LAN / Ethernet DHCP bringup once
+  if [ "$BOOTMODE" != "true" ] && [ "$BOOTMODE" != "1" ]; then
+    local iface=""
+    for p in /sys/class/net/eth* /sys/class/net/usb* /sys/class/net/enx* /sys/class/net/enp* /sys/class/net/rndis*; do
+      [ -d "$p" ] || continue
+      iface="$(basename "$p")"
+      break
+    done
+    if [ -n "$iface" ]; then
+      ui_print "- [ANI] USB-C LAN adapter detected ($iface), requesting DHCP..."
+      (ip link set "$iface" up 2>/dev/null || ifconfig "$iface" up 2>/dev/null) || true
+      (udhcpc -i "$iface" -n -q -t 3 -T 1 2>/dev/null || busybox udhcpc -i "$iface" -n -q -t 3 -T 1 2>/dev/null || dhcpcd -1 -t 5 "$iface" 2>/dev/null) || true
+      [ ! -s /etc/resolv.conf ] && printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > /etc/resolv.conf 2>/dev/null || true
+      if command -v ping >/dev/null 2>&1 && ping -c 1 -W 2 1.1.1.1 >/dev/null 2>&1; then
+        ui_print "- [ANI] Online via USB-C LAN ($iface)"
+        return 0
+      fi
+    fi
+    ui_print "! [ANI] No USB-C LAN / Internet available in this Recovery!"
+    ui_print "! [ANI] You MUST install this module in Android App Mode (BOOTMODE=1)"
+    ui_print "!       via Magisk, KernelSU, or APatch Manager (with Wi-Fi / Mobile Data)."
+    return 1
+  fi
+
+  ui_print "! [ANI] No internet connection detected (BOOTMODE=1). Enable Wi-Fi / Mobile Data."
+  return 1
+}

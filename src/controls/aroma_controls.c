@@ -2662,13 +2662,21 @@ static byte aw_themes_submenu(AWINDOWP parent) {
     on_dialog_window = 2;
     ag_rectopa(agc(), 0, 0, agw(), agh(), 0x0000, 180);
 
-    byte has_bl = ani_brightness_available();
-    int item_cnt = 5 + (has_bl ? 1 : 0);
+    byte has_bl  = ani_brightness_available();
+    byte has_hap = ani_haptics_available();
+    byte has_snd = ani_audio_available();
+    int item_cnt = 6 + (has_bl ? 1 : 0) + (has_hap ? 1 : 0) + (has_snd ? 1 : 0);
     int btnH   = agdp() * 20;
     int pad    = aui_is_m3() ? (agdp() * 5) : (agdp() * 2);
     int topPad = aui_is_m3() ? (agdp() * 10) : (agdp() * 2);
     int vpad   = aui_is_m3() ? (agdp() * 3) : (agdp() * 1);
     int winH   = topPad + ((btnH + vpad) * item_cnt) + pad;
+    if (winH > agh() - (agdp() * 16)) {
+      /* Compact vertical spacing on short screens when all hardware toggles are present */
+      btnH = agdp() * 17;
+      vpad = agdp() * 2;
+      winH = topPad + ((btnH + vpad) * item_cnt) + pad;
+    }
     int winW   = agw();
     int winX   = 0;
     int winY   = agh() - winH;
@@ -2682,11 +2690,15 @@ static byte aw_themes_submenu(AWINDOWP parent) {
     aw_draw_bottom_sheet_bg(&alertbg, winX, winY, winW, winH);
 
     char lbl_theme[96], lbl_accent[96], lbl_font[96], lbl_tr[96], lbl_bl[96];
-    snprintf(lbl_theme,  sizeof(lbl_theme),  "Theme: %s",        aw_theme_display_name(acfg_var.themename));
-    snprintf(lbl_accent, sizeof(lbl_accent), "Accent Color: %s", aw_accent_display_name(aui_get_user_accent()));
-    snprintf(lbl_font,   sizeof(lbl_font),   "Font: %s",         aw_font_display_name(aui_get_user_font()));
-    snprintf(lbl_tr,     sizeof(lbl_tr),     "Transition: %s",   aw_transition_display_name(aui_get_user_transition()));
-    snprintf(lbl_bl,     sizeof(lbl_bl),     "Brightness: %d%%", ani_brightness_get_pct());
+    char lbl_hap[96], lbl_snd[96], lbl_rot[96];
+    snprintf(lbl_theme,  sizeof(lbl_theme),  "Theme: %s",          aw_theme_display_name(acfg_var.themename));
+    snprintf(lbl_accent, sizeof(lbl_accent), "Accent Color: %s",   aw_accent_display_name(aui_get_user_accent()));
+    snprintf(lbl_font,   sizeof(lbl_font),   "Font: %s",           aw_font_display_name(aui_get_user_font()));
+    snprintf(lbl_tr,     sizeof(lbl_tr),     "Transition: %s",     aw_transition_display_name(aui_get_user_transition()));
+    snprintf(lbl_bl,     sizeof(lbl_bl),     "Brightness: %d%%",   ani_brightness_get_pct());
+    snprintf(lbl_hap,    sizeof(lbl_hap),    "Haptics: %s",        ani_settings_get_haptics() ? "ON" : "OFF");
+    snprintf(lbl_snd,    sizeof(lbl_snd),    "UI Sounds: %s",      ani_settings_get_sound() ? "ON" : "OFF");
+    snprintf(lbl_rot,    sizeof(lbl_rot),    "Touch Rotation: %d deg", ani_settings_get_touch_rot());
 
     AWINDOWP hWin = aw(&alertbg);
     int row = 0;
@@ -2697,6 +2709,13 @@ static byte aw_themes_submenu(AWINDOWP parent) {
     if (has_bl) {
       acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_bl,   0, 20);
     }
+    if (has_hap) {
+      acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_hap,  0, 21);
+    }
+    if (has_snd) {
+      acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_snd,  0, 22);
+    }
+    acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_rot,    0, 23);
     ACONTROLP backbtn = acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, "Done", 0, 5);
     aw_show_ex(hWin, 1, winY - 1, backbtn);
 
@@ -2711,6 +2730,9 @@ static byte aw_themes_submenu(AWINDOWP parent) {
         case 16: pick = 2; ondispatch = 0; break;
         case 18: pick = 3; ondispatch = 0; break;
         case 20: pick = 5; ondispatch = 0; break;
+        case 21: pick = 6; ondispatch = 0; break;
+        case 22: pick = 7; ondispatch = 0; break;
+        case 23: pick = 8; ondispatch = 0; break;
       }
     }
 
@@ -2733,6 +2755,21 @@ static byte aw_themes_submenu(AWINDOWP parent) {
     }
     else if (pick == 5) {
       aw_brightness_dialog(parent);
+    }
+    else if (pick == 6) {
+      byte next = ani_settings_get_haptics() ? 0 : 1;
+      ani_settings_set_haptics(next);
+      if (next) vibrate(15);
+    }
+    else if (pick == 7) {
+      byte next = ani_settings_get_sound() ? 0 : 1;
+      ani_settings_set_sound(next);
+      if (next) ani_audio_play("ok");
+    }
+    else if (pick == 8) {
+      ani_settings_cycle_touch_rot();
+      vibrate(15);
+      ani_audio_play("tap");
     }
     else {
       keep_hub = 0;

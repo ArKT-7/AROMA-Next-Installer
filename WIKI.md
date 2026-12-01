@@ -295,7 +295,7 @@ slider(
 - **Touch GUI (`BOOTMODE=0`):** Renders an elevated card with live value readout, draggable accent-filled track, tactile thumb knob, and `[- step]` / `[+ step]` fine-tune buttons. Restores the saved value automatically if the user presses Back.
 - **VolKey behavior (`BOOTMODE=1`):** Renders an ASCII progress bar `[########--------] 4096 MB` with `[VOL+] +Step | [VOL-] Confirm | [Hold VOL-] Back`.
 
-#### 7. `inputbox` (Native Touch QWERTY + Symbol Keyboard Prompt) *(New in RC6)*
+#### 7. `inputbox` (Native Touch QWERTY + Volume Key Text Editor) *(New in V26.12)*
 ```edify
 inputbox(
     "APatch SuperKey",
@@ -309,11 +309,43 @@ inputbox(
 ```
 - **Output (`apatch_key.prop`):** Writes `superkey=<entered_text>` (preserving other keys in the same `.prop` file) and returns the entered string directly.
 - **Touch GUI (`BOOTMODE=0`):** Opens ANF's full on-screen QWERTY / uppercase / numbers+symbols keyboard directly inside the wizard flow on a themed backdrop, with Back/Cancel wizard navigation and previous-value restore on Back/Retry.
-- **VolKey behavior (`BOOTMODE=1`):** Non-blocking — reads `<propfile>:<key>` from `--preset` / `AROMA_PRESET` if provided, otherwise writes and returns the default value cleanly.
+- **VolKey behavior (`BOOTMODE=1`):** Uses `--preset` / `AROMA_PRESET` automatically if supplied; otherwise offers an interactive Quick Menu (`Keep Current / Default`, 2-level group→character `Edit Text`, `Clear`, `Go Back`).
 
-#### 8. Built-in Mode Detection, Live Accents, Dialogs & Flow Control
+#### 8. `summary`, `preset_save` / `preset_load`, `sound`, `net_status` & `require_network` *(New in V26.12)*
+```edify
+# Pre-flash Material 3 review card aggregating selected .prop files (empty 4th arg scans all $AROMA_TMP/*.prop)
+summary(
+    "Review Your Choices",
+    "Verify your selections before flashing:",
+    "@confirm",
+    "tuning.prop;profile.prop;features.prop"
+);
+
+# Save / reload .anipreset files (/sdcard/ANI/<Project>/<name>.anipreset, compatible with BOOTMODE=1 --preset)
+preset_save("default");
+preset_load("default");
+
+# Optional zero-dependency ALSA UI micro-sounds ("tap", "ok", "warn", "done", or 16-bit PCM .wav path)
+sound("ok");
+
+# Probe internet / USB-C LAN connectivity ("online" or "offline"; pass "0" to skip DHCP bringup)
+if net_status() == "online" then
+    setvar("iface", ini_get("net_iface"));
+endif;
+
+# Require internet for online modules (auto-attempts USB-C LAN in Recovery; if unavailable,
+# displays a clear alert instructing the user to install in Android App Mode BOOTMODE=1!)
+if require_network("Online Module", "This module downloads latest components during install.") != "1" then
+    exit("");
+endif;
+```
+- **Persistent Settings (`/sdcard/.aroma-next.conf`):** Theme, Accent, Font, Transition, Haptics, UI Sounds, and Touch Rotation (`0/90/180/270` — also toggleable via hardware combo **`Vol+` + `Vol-` held 3s**) are automatically saved and restored on launch.
+- **Static Config Linter:** Validate `aroma-config` before packaging via `python build.py --check-config path/to/aroma-config` (also runs automatically in `Miustone/aroma-next-action@v1`).
+- **DRM/KMS Auto-Watchdog:** Guards the first DRM Atomic/SETCRTC commit (~1800 ms, override `AROMA_DRM_WATCHDOG_MS`). On hang, logs diagnostics to `/tmp/ani-drm.log` and exits with code `77` for instant `--volkey` fallback.
+
+#### 9. Built-in Mode Detection, Live Accents, Dialogs & Flow Control
 - `is_volkey()` → returns `"1"` in `BOOTMODE=1` Volume Key mode, `"0"` in Touch GUI mode! (No external shell probe needed!)
-- `ini_get("volkey")` / `ini_get("theme")` / `ini_get("accent")` / `ini_get("slot")` (`"_a"`, `"_b"`, or `""`)
+- `ini_get("volkey" | "theme" | "accent" | "slot" | "net_iface" | "net_detail" | "haptics" | "sound" | "touch_rot")`
 - `accent("blue")` / `accent("emerald")` / `accent("violet")` / `accent("crimson")` / `accent("amber")` / `accent("cyan")` / `accent("mono")` / `accent("#FF6D00")` → sets a live Material You accent color (overridable anytime by the user via the 3-dot menu!)
 - `textbox(title, desc, ico, text)` / `agreebox(title, desc, ico, text, agree_label, unchk_alert)`
 - `alert(title, text [, ico, ok_label])`

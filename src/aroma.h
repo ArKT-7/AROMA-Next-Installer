@@ -80,10 +80,10 @@
 #define AROMA_NAME        "AROMA-Next-Installer"
 #endif
 #ifndef AROMA_VERSION
-#define AROMA_VERSION     "26.11"
+#define AROMA_VERSION     "26.12"
 #endif
 #ifndef AROMA_BUILD
-#define AROMA_BUILD       "2026.11.25"
+#define AROMA_BUILD       "2026.12.01"
 #endif
 #ifndef AROMA_BUILD_CN
 #define AROMA_BUILD_CN    "NextGen"
@@ -884,6 +884,12 @@ int  ani_settings_cycle_touch_rot(void);
 byte ani_brightness_available(void);
 int  ani_brightness_get_pct(void);
 byte ani_brightness_set_pct(int pct);
+byte ani_haptics_available(void);
+byte ani_audio_available(void);
+void ani_audio_play(const char * spec);
+byte ani_net_probe(byte try_bringup, char * iface_out, size_t iface_sz);
+const char * ani_net_last_iface(void);
+const char * ani_net_last_detail(void);
 byte ani_preset_resolve_path(const char * name, char * out_path, size_t out_sz, byte for_write);
 int  ani_preset_save(const char * name, char * saved_path, size_t saved_sz);
 int  ani_preset_load(const char * name, char * loaded_path, size_t loaded_sz);

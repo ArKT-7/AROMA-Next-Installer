@@ -201,6 +201,7 @@ CORE_SRCS = [
     "src/controls/aroma_control_slider.c",
     # libs
     "src/libs/aroma_array.c",
+    "src/libs/aroma_audio.c",
     "src/libs/aroma_freetype.c",
     "src/libs/aroma_graph.c",
     "src/libs/graph_drm.c",
@@ -215,6 +216,7 @@ CORE_SRCS = [
     "src/main/aroma_installer.c",
     "src/main/aroma_log.c",
     "src/main/aroma_settings.c",
+    "src/main/aroma_net.c",
     "src/main/aroma_filemanager.c",
     "src/main/aroma_volkey.c",
     "src/main/aroma.c",

@@ -4,17 +4,37 @@ All notable changes in **AROMA-Next-Installer** are documented per release below
 
 ---
 
-## [V26.11-RC6] — 2026-12-01
+## [V26.12-RC1] — 2026-12-01
 
-### Added
-- **Native `inputbox(...)` Edify Touch Keyboard Control (`src/main/aroma_ui.c`, `src/main/aroma_filemanager.c`, `src/main/aroma_volkey.c`, `src/aroma.h`):**
-  - Exposed ANF's on-screen QWERTY + uppercase + numbers/symbols touch keyboard directly to `aroma-config` via `inputbox(title, desc, ico, propfile, key [, default [, max_len]])`.
-  - Supports wrapped description hints, character-length caps (`max_len`, up to 511), `.prop` key updates via `aui_set_prop_key()`, previous-value restoration on Back/Retry, and clean wizard Back navigation on Cancel.
-  - Non-blocking `BOOTMODE=1` Volume Key mode handler (`avk_inputbox`) supporting `--preset` / `AROMA_PRESET` and default fallback without stalling headless installs.
-  - Documented `inputbox(...)` in [`WIKI.md`](WIKI.md).
-- **Opt-In Frame Mirror Export for Host-Side Screen Recording (`src/libs/graph_drm.c`, `src/main/aroma.c`, `docs/FRAME-MIRROR.md`, PR #2 by `@jeanrivera`):**
-  - Vendor-neutral seqlock frame-mirror hook (`AROMA_MIRROR`, `AROMA_MIRROR_EVENT`, `AROMA_MIRROR_SIZE`, `AROMA_MIRROR_KEEP_PARENT`, `AROMA_MIRROR_LOG`) letting host recoveries (such as AERA Recovery) record ANI's DRM frames tear-free while completely inert by default.
-  - Hardened with `SIGPIPE` ignore (safe if host recorder closes FIFO mid-flash), ping-pong `maps[next_idx]` buffer selection, and `<= 4096` dimension bounds checks.
+### 🚀 Highlights (Welle 1 + Welle 2)
+1. **Interactive `inputbox(...)` in BOTH `BOOTMODE=0` (Touch QWERTY) & `BOOTMODE=1` (Native Volume Key Text Editor):**
+   - Full interactive Volume-Key Quick Menu (`Keep Current / Default`, 2-level group→char `Edit Text`, `Clear`, `Go Back`) plus `--preset` / `AROMA_PRESET` unattended fast-path.
+   - Live `inputbox(...)` + `summary(...)` showcase added to `AROMA-Next-Demo.zip`.
+2. **Persistent User Preferences, Brightness Slider, 3-Tier Haptics & Touch Rotation Override:**
+   - Theme, Accent, Font, Transition, Haptics, UI Sounds, and Touch Rotation are automatically persisted in `/sdcard/.aroma-next.conf` (fallbacks `/data/media/0/.aroma-next.conf`, `/data/adb/aroma-next.conf`) and restored on launch across both `ANI` and `ANF`.
+   - **OLED-Safe Brightness Slider (`5%` floor)** via `/sys/class/backlight/*` (fallback `/sys/class/leds/lcd-backlight`), auto-hidden when unsupported.
+   - **3-Tier Haptics Probing** (`evdev EV_FF` `FF_RUMBLE` → `/sys/class/leds/vibrator` → `/sys/class/timed_output/vibrator/enable`) with subtle 10–15 ms slider/button impulses and auto-hidden `Haptics: ON/OFF` toggle.
+   - **Touch Rotation Override (`0° / 90° / 180° / 270°`):** Available both in `3-Dot → Appearance` and via hardware combo **`Vol+` + `Vol-` held simultaneously for 3s** (ideal for tablets/ports with rotated touch coordinates; preserves `Vol-Down + Power` screenshots).
+3. **Zero-Dependency Optional UI Audio (`src/libs/aroma_audio.c`) & `sound(...)` Edify Command:**
+   - Pure Linux kernel ALSA PCM ioctls (`<sound/asound.h>` on `/dev/snd/pcmC*D*p`, zero external `.so` dependencies).
+   - Non-blocking detached playback of synthesized 16-bit 48 kHz micro-sounds (`"tap"`, `"ok"`, `"warn"`, `"done"`) or 16-bit PCM `.wav` files (filesystem or ZIP resource), with auto-hidden `UI Sounds: ON/OFF` toggle in `3-Dot → Appearance`.
+4. **USB-C LAN / Ethernet Network Support for Online Modules (`src/main/aroma_net.c`, `net_status()`, `require_network()`, `aroma_net_check`):**
+   - Detects and brings up wired USB-C LAN / Ethernet adapters (`eth*`, `usb*`, `enx*`, `enp*`, `rndis*`) via DHCP + fallback DNS in Recovery, and verifies real internet connectivity via non-blocking TCP probe (`1.1.1.1:443` / `8.8.8.8:53`).
+   - If USB-C LAN is unavailable or unsupported by the recovery kernel, `require_network(...)` displays an unmistakable prompt instructing the user that they **MUST install in Android App Mode (`BOOTMODE=1` — Magisk / KernelSU / APatch Manager)** where Wi-Fi / Mobile Data is active.
+5. **1-Tap `.anipreset` Export/Reload, `summary(...)` Pre-Flash Review & `--check-config` Edify Linter:**
+   - Export/reload wizard choices via `3-Dot → Presets (.anipreset)` or `preset_save(...)` / `preset_load(...)` (compatible with `BOOTMODE=1 --preset`, automatically filtering secret/internal props).
+   - Material 3 `summary(title, desc, ico [, prop_list])` pre-flash review card (plus `BOOTMODE=1` console summary).
+   - Static Edify config linter (`python build.py --check-config ...` and automatic CI check in `Miustone/aroma-next-action@v1`).
+6. **DRM/KMS Auto-Watchdog & Upgraded ANF Rescue Toolkit:**
+   - **DRM/KMS First-Commit Watchdog (~1800 ms):** Prevents infinite black-screen hangs on broken vendor DRM drivers — logs full diagnostics to `/tmp/ani-drm.log` and exits cleanly with code `77` (`AROMA_EXIT_NO_DISPLAY`) for instant `--volkey` fallback.
+   - **ANF Built-in Log Viewer & Exporter:** View `/tmp/recovery.log`, live `dmesg`, and `/sys/fs/pstore/console-ramoops*` with `<#EF5350>` ERROR / `<#FFA726>` WARN highlighting + 1-tap export to `/sdcard/ANI/Logs/`.
+   - **ANF Partition / Slot Info Card & 1-Tap Raw Boot Backup:** Inspect A/B slots, free `/data` & `/sdcard` capacity, and dump raw `boot`, `init_boot`, and `dtbo` images into `/sdcard/ANI/Backups/<slot>_YYYYMMDD_HHMMSS/`.
+   - **ANF Network / USB-C LAN Probe** directly in `Tools`.
+
+### Also Included from RC6 Prep
+- **Native `inputbox(...)` Edify Touch Keyboard Control** (`src/main/aroma_ui.c`, `src/main/aroma_filemanager.c`, `src/main/aroma_volkey.c`).
+- **Opt-In Frame Mirror Export for Host-Side Screen Recording** (`src/libs/graph_drm.c`, `src/main/aroma.c`, `docs/FRAME-MIRROR.md`, PR #2 by `@jeanrivera`), hardened with `SIGPIPE` ignore, ping-pong buffer selection, and `<= 4096` dimension bounds.
+- **Automated Downstream Companion Rebuilds:** `trigger-downstream` workflow job dispatches companion repos built with `Miustone/aroma-next-action@v1` on every `V*` tag release.
 
 ---
 

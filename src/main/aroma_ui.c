@@ -1750,6 +1750,21 @@ Value * AROMA_INI_GET(const char * name, State * state, int argc, Expr * argv[])
   else if (strcmp(args[0], "transition") == 0) {
     snprintf(retval, 128, "%s", aui_get_user_transition());
   }
+  else if (strcmp(args[0], "net_iface") == 0) {
+    snprintf(retval, 128, "%s", ani_net_last_iface());
+  }
+  else if (strcmp(args[0], "net_detail") == 0) {
+    snprintf(retval, 128, "%s", ani_net_last_detail());
+  }
+  else if (strcmp(args[0], "haptics") == 0) {
+    snprintf(retval, 128, "%d", ani_settings_get_haptics() ? 1 : 0);
+  }
+  else if (strcmp(args[0], "sound") == 0) {
+    snprintf(retval, 128, "%d", ani_settings_get_sound() ? 1 : 0);
+  }
+  else if (strcmp(args[0], "touch_rot") == 0) {
+    snprintf(retval, 128, "%d", ani_settings_get_touch_rot());
+  }
   else if (strcmp(args[0], "button_roundsize") == 0) {
     snprintf(retval, 128, "%i", acfg()->btnroundsz);
   }
@@ -5272,6 +5287,112 @@ Value * AROMA_LIVE_APPEARANCE(const char * name, State * state, int argc, Expr *
 }
 
 //*
+//* sound(spec) - Optional non-blocking UI sound ("tap", "ok", "warn", "done", or .wav path)
+//*
+Value * AROMA_SOUND(const char * name, State * state, int argc, Expr * argv[]) {
+  if (argc != 1) {
+    return ErrorAbort(state, "%s() expects 1 arg (tap|ok|warn|done|wav_path), got %d", name, argc);
+  }
+  _INITARGS();
+  if (!a_volkey_mode()) {
+    ani_audio_play(args[0]);
+  }
+  _FREEARGS();
+  return StringValue(strdup(ani_audio_available() ? "1" : "0"));
+}
+
+//*
+//* net_status() - Probe network / USB-C LAN connectivity ("online" or "offline")
+//*
+Value * AROMA_NET_STATUS(const char * name, State * state, int argc, Expr * argv[]) {
+  if (argc > 1) {
+    return ErrorAbort(state, "%s() expects 0 or 1 arg (optional try_bringup 0|1), got %d", name, argc);
+  }
+  byte try_bringup = 1;
+  if (argc == 1) {
+    _INITARGS();
+    if (strcmp(args[0], "0") == 0) try_bringup = 0;
+    _FREEARGS();
+  }
+  if (!a_volkey_mode()) {
+    ag_setbusy();
+  }
+  byte ok = ani_net_probe(try_bringup, NULL, 0);
+  return StringValue(strdup(ok ? "online" : "offline"));
+}
+
+//*
+//* require_network([title [, desc]]) - Ensures internet access (USB-C LAN in Recovery or BOOTMODE=1).
+//* If offline in Recovery, warns clearly that USB-C LAN is unavailable and user MUST install in BOOTMODE=1.
+//* Returns "1" if online, "0" if aborted/offline.
+//*
+Value * AROMA_REQUIRE_NETWORK(const char * name, State * state, int argc, Expr * argv[]) {
+  if (argc > 2) {
+    return ErrorAbort(state, "%s() expects 0..2 args ([title [, desc]]), got %d", name, argc);
+  }
+  char title[128] = "Internet Connection Required";
+  char extra_desc[384] = "";
+  if (argc >= 1) {
+    _INITARGS();
+    if (args[0] && args[0][0]) snprintf(title, sizeof(title), "%s", args[0]);
+    if (argc >= 2 && args[1] && args[1][0]) snprintf(extra_desc, sizeof(extra_desc), "%s", args[1]);
+    _FREEARGS();
+  }
+
+  if (a_volkey_mode()) {
+    if (ani_net_probe(0, NULL, 0)) {
+      avk_printf("- Network online: %s", ani_net_last_iface());
+      return StringValue(strdup("1"));
+    }
+    avk_printf("! %s", title);
+    if (extra_desc[0]) avk_print_lines(extra_desc);
+    avk_print_lines("! No internet connection detected in Android App Mode (BOOTMODE=1).");
+    avk_print_lines("  Please enable Wi-Fi or Mobile Data and retry.");
+    char * cargs[4] = { title, "Retry network check now?", "@alert", "Retry" };
+    if (avk_confirm(4, cargs)) {
+      if (ani_net_probe(0, NULL, 0)) {
+        avk_printf("- Network online: %s", ani_net_last_iface());
+        return StringValue(strdup("1"));
+      }
+    }
+    return StringValue(strdup("0"));
+  }
+
+  aui_ensure_ready();
+  ag_setbusy_withtext("Checking Network / USB-C LAN...");
+  if (ani_net_probe(1, NULL, 0)) {
+    ani_audio_play("ok");
+    return StringValue(strdup("1"));
+  }
+
+  while (1) {
+    ani_audio_play("warn");
+    char body[1024];
+    snprintf(body, sizeof(body),
+             "%s%s"
+             "<b>Status:</b> %s\n\n"
+             "<#EF5350><b>No USB-C LAN / Internet in Recovery!</b></#>\n\n"
+             "If your recovery kernel does not support USB-C Ethernet adapters, "
+             "you <b>MUST</b> install this module in <b>Android App Mode (BOOTMODE=1)</b> "
+             "via <b>Magisk, KernelSU, or APatch Manager</b> where Wi-Fi / Mobile Data is active.\n\n"
+             "Plug in a USB-C LAN adapter and tap <b>Retry USB-C LAN</b>, or tap <b>Abort</b> to reboot into Android.",
+             extra_desc[0] ? extra_desc : "",
+             extra_desc[0] ? "\n\n" : "",
+             ani_net_last_detail());
+
+    byte retry = aw_confirm(NULL, title, body, "@alert", "Retry USB-C LAN", "Abort");
+    if (!retry) {
+      return StringValue(strdup("0"));
+    }
+    ag_setbusy_withtext("Probing USB-C LAN / DHCP...");
+    if (ani_net_probe(1, NULL, 0)) {
+      ani_audio_play("ok");
+      return StringValue(strdup("1"));
+    }
+  }
+}
+
+//*
 //* filemanager
 //*
 Value * AROMA_FILEMANAGER(const char * name, State * state, int argc, Expr * argv[]) {
@@ -5367,6 +5488,9 @@ void RegisterAroma() {
   RegisterFunction("summary",       AROMA_SUMMARY);       //-- MATERIAL 3 PRE-FLASH REVIEW CARD
   RegisterFunction("preset_save",   AROMA_PRESET_SAVE);   //-- EXPORT .anipreset FILE
   RegisterFunction("preset_load",   AROMA_PRESET_LOAD);   //-- RELOAD .anipreset FILE
+  RegisterFunction("sound",         AROMA_SOUND);         //-- OPTIONAL NON-BLOCKING UI SOUND
+  RegisterFunction("net_status",    AROMA_NET_STATUS);    //-- PROBE NETWORK / USB-C LAN STATUS
+  RegisterFunction("require_network", AROMA_REQUIRE_NETWORK); //-- REQUIRE ONLINE (USB-C LAN OR BOOTMODE=1)
   RegisterFunction("live_appearance", AROMA_LIVE_APPEARANCE); //-- STAY-OPEN LIVE THEME/ACCENT/FONT/TRANSITION PICKER
   //-- INSTALL UI
   RegisterFunction("install",       AROMA_INSTALL);       //-- START INSTALLATION PROCCESS
