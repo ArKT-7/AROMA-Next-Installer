@@ -119,7 +119,7 @@ void set_vibrate_rate(byte rate) {
  * ------------------------------------------------------------------------- */
 #define ANI_HAPTIC_BIT(bit, arr) (((arr)[(bit) / 8] >> ((bit) % 8)) & 1)
 static pthread_mutex_t ani_haptic_lock = PTHREAD_MUTEX_INITIALIZER;
-static int ani_haptic_tier = -1; /* -1=unprobed, 0=none, 1=evdev_ff, 2=leds, 3=timed_output */
+static int ani_haptic_tier = -1; /* -1=unprobed, 0=none, 1=evdev_ff_rumble, 4=evdev_ff_periodic, 2=leds, 3=timed_output */
 static int ani_haptic_ff_fd = -1;
 static int ani_haptic_ff_id = -1;
 static int ani_haptic_led_mode = 0; /* 1=activate, 2=state */
@@ -130,7 +130,7 @@ static void ani_haptics_probe_locked(void) {
   }
   ani_haptic_tier = 0;
 
-  /* Tier 1: evdev EV_FF (modern Qualcomm QTI / Pixel / Samsung haptics) */
+  /* Tier 1: evdev EV_FF (modern Qualcomm QTI FF_RUMBLE + Pixel cs40l26 FF_PERIODIC) */
   int i;
   for (i = 0; i < 32; i++) {
     char path[64];
@@ -146,13 +146,20 @@ static void ani_haptics_probe_locked(void) {
     if (ioctl(fd, EVIOCGBIT(0, sizeof(evbits)), evbits) >= 0 &&
         ANI_HAPTIC_BIT(EV_FF, evbits) &&
         ioctl(fd, EVIOCGBIT(EV_FF, sizeof(ffbits)), ffbits) >= 0 &&
-        ANI_HAPTIC_BIT(FF_RUMBLE, ffbits) &&
         ioctl(fd, EVIOCGEFFECTS, &num_effects) >= 0 &&
         num_effects > 0) {
-      ani_haptic_ff_fd = fd;
-      ani_haptic_ff_id = -1;
-      ani_haptic_tier = 1;
-      return;
+      if (ANI_HAPTIC_BIT(FF_RUMBLE, ffbits)) {
+        ani_haptic_ff_fd = fd;
+        ani_haptic_ff_id = -1;
+        ani_haptic_tier = 1;
+        return;
+      }
+      if (ANI_HAPTIC_BIT(FF_PERIODIC, ffbits) && ANI_HAPTIC_BIT(FF_SINE, ffbits)) {
+        ani_haptic_ff_fd = fd;
+        ani_haptic_ff_id = -1;
+        ani_haptic_tier = 4;
+        return;
+      }
     }
     close(fd);
   }
@@ -203,15 +210,25 @@ int vibrate(int timeout_ms) {
   pthread_mutex_lock(&ani_haptic_lock);
   ani_haptics_probe_locked();
 
-  if (ani_haptic_tier == 1 && ani_haptic_ff_fd >= 0) {
+  if ((ani_haptic_tier == 1 || ani_haptic_tier == 4) && ani_haptic_ff_fd >= 0) {
     struct ff_effect eff;
     memset(&eff, 0, sizeof(eff));
-    eff.type = FF_RUMBLE;
-    eff.id   = (short) ani_haptic_ff_id;
-    eff.u.rumble.strong_magnitude = 0x6000;
-    eff.u.rumble.weak_magnitude   = 0x4000;
+    eff.id = (short) ani_haptic_ff_id;
     eff.replay.length = (unsigned short) scaled;
     eff.replay.delay  = 0;
+    if (ani_haptic_tier == 1) {
+      eff.type = FF_RUMBLE;
+      eff.u.rumble.strong_magnitude = 0x6000;
+      eff.u.rumble.weak_magnitude   = 0x4000;
+    }
+    else {
+      eff.type = FF_PERIODIC;
+      eff.u.periodic.waveform  = FF_SINE;
+      eff.u.periodic.period    = 6;      /* ~166 Hz crisp LRA resonance */
+      eff.u.periodic.magnitude = 0x5000;
+      eff.u.periodic.offset    = 0;
+      eff.u.periodic.phase     = 0;
+    }
     if (ioctl(ani_haptic_ff_fd, EVIOCSFF, &eff) == 0) {
       ani_haptic_ff_id = eff.id;
       struct input_event play;
