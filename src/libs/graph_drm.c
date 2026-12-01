@@ -1080,6 +1080,181 @@ int ag_drm_vrefresh(void) {
   return 60;
 }
 
+
+/* ---- optional frame mirror export ----------------------------------------
+ * Opt-in and vendor neutral. With AROMA_MIRROR unset this costs one getenv()
+ * per frame and changes nothing else, so every other recovery behaves exactly
+ * as before.
+ *
+ * Host -> installer environment:
+ *   AROMA_MIRROR=/path/frame.raw   seqlock frame file (RGBA8888)
+ *   AROMA_MIRROR_EVENT=/path.fifo  optional 8-byte wakeup after each frame
+ *   AROMA_MIRROR_SIZE=WxH          optional downscale target
+ *   AROMA_MIRROR_KEEP_PARENT=1     do not SIGSTOP the host (it is recording us)
+ *   AROMA_MIRROR_LOG=/path/log     optional diagnostics file
+ *
+ * Frame file layout (version 1):
+ *   struct aroma_mirror_header { magic, version, width, height, stride, seq }
+ *   followed by stride*height RGBA8888 pixels. seq is odd while a write is in
+ *   flight, so a reader retries instead of consuming a torn frame.
+ * ------------------------------------------------------------------------ */
+
+#define AROMA_MIRROR_MAGIC   0x52494D41U  /* "AMIR" */
+#define AROMA_MIRROR_VERSION 1U
+
+struct aroma_mirror_header {
+  uint32_t magic;
+  uint32_t version;
+  uint32_t width;
+  uint32_t height;
+  uint32_t stride;
+  uint32_t seq;
+};
+
+struct aroma_mirror_token {
+  uint32_t magic;
+  uint32_t seq;
+};
+
+#define AROMA_MIRROR_TOKEN_MAGIC 0x52494D54U  /* "TMIR" */
+
+static int ag_drm_mirror_fd = -1;        /* optional event fifo  */
+static int ag_drm_mirror_frame_fd = -1;  /* frame file           */
+static uint32_t ag_drm_mirror_seq = 0;
+static unsigned char *ag_drm_mirror_buf = NULL;
+static size_t ag_drm_mirror_bytes = 0;
+
+static const char *ag_mirror_env(const char *name, const char *alias) {
+  const char *value = getenv(name);
+  if ((value == NULL || value[0] == '\0') && alias != NULL) value = getenv(alias);
+  return (value != NULL && value[0] != '\0') ? value : NULL;
+}
+
+static void ag_mirror_log(const char *message) {
+  fprintf(stderr, "aroma/mirror: %s\n", message);
+  const char *path = ag_mirror_env("AROMA_MIRROR_LOG", NULL);
+  if (path != NULL) {
+    FILE *log = fopen(path, "a");
+    if (log != NULL) { fprintf(log, "%s\n", message); fclose(log); }
+  }
+}
+
+/* Kept for the pause logic in main/aroma.c. */
+int ag_mirror_keep_parent(void) {
+  const char *value = ag_mirror_env("AROMA_MIRROR_KEEP_PARENT", NULL);
+  if (value != NULL) return (value[0] != '0');
+  /* Compatibility: a host that hands us a recording sink is recording us. */
+  return ag_mirror_env("AROMA_MIRROR_EVENT", "AERA_RECORDER_MIRROR_FIFO") != NULL;
+}
+
+static void ag_drm_mirror_close(void) {
+  if (ag_drm_mirror_fd >= 0) { close(ag_drm_mirror_fd); ag_drm_mirror_fd = -1; }
+  if (ag_drm_mirror_frame_fd >= 0) { close(ag_drm_mirror_frame_fd); ag_drm_mirror_frame_fd = -1; }
+  if (ag_drm_mirror_buf != NULL) { free(ag_drm_mirror_buf); ag_drm_mirror_buf = NULL; }
+  ag_drm_mirror_bytes = 0;
+  ag_drm_mirror_seq = 0;
+}
+
+static void ag_drm_mirror_frame(const unsigned char *fb_map, uint32_t pitch) {
+  const char *path = ag_mirror_env("AROMA_MIRROR", "AERA_MIRROR_FRAME");
+  if (path == NULL || fb_map == NULL || ag_drm.width == 0 || ag_drm.height == 0) return;
+
+  if (ag_drm_mirror_frame_fd < 0) {
+    ag_drm_mirror_frame_fd = open(path, O_RDWR | O_CREAT, 0600);
+    if (ag_drm_mirror_frame_fd < 0) return;
+    char note[256];
+    snprintf(note, sizeof(note), "exporting to %s", path);
+    ag_mirror_log(note);
+  }
+
+  int out_w = (int) ag_drm.width;
+  int out_h = (int) ag_drm.height;
+  const char *size = ag_mirror_env("AROMA_MIRROR_SIZE", NULL);
+  if (size != NULL) {
+    int w = 0, h = 0;
+    if (sscanf(size, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) { out_w = w; out_h = h; }
+  } else {
+    const char *ew = ag_mirror_env("AERA_RECORDER_WIDTH", NULL);
+    const char *eh = ag_mirror_env("AERA_RECORDER_HEIGHT", NULL);
+    if (ew != NULL && eh != NULL) {
+      int w = atoi(ew), h = atoi(eh);
+      if (w > 0 && h > 0) { out_w = w; out_h = h; }
+    }
+  }
+
+  const size_t needed = (size_t) out_w * (size_t) out_h * 4U;
+  if (needed == 0) return;
+  if (ag_drm_mirror_buf == NULL || ag_drm_mirror_bytes != needed) {
+    free(ag_drm_mirror_buf);
+    ag_drm_mirror_buf = (unsigned char *) malloc(needed);
+    if (ag_drm_mirror_buf == NULL) { ag_drm_mirror_bytes = 0; return; }
+    ag_drm_mirror_bytes = needed;
+    if (ftruncate(ag_drm_mirror_frame_fd,
+                  (off_t) sizeof(struct aroma_mirror_header) + (off_t) needed) != 0) {
+      free(ag_drm_mirror_buf);
+      ag_drm_mirror_buf = NULL;
+      ag_drm_mirror_bytes = 0;
+      ag_mirror_log("cannot size the frame file");
+      return;
+    }
+  }
+
+  for (int y = 0; y < out_h; y++) {
+    const int sy = (int)(((uint64_t) y * ag_drm.height) / (uint64_t) out_h);
+    const unsigned char *srow = fb_map + (size_t) sy * pitch;
+    unsigned char *drow = ag_drm_mirror_buf + (size_t) y * (size_t) out_w * 4U;
+    for (int x = 0; x < out_w; x++) {
+      const int sx = (int)(((uint64_t) x * ag_drm.width) / (uint64_t) out_w);
+      const uint32_t *px = (const uint32_t *)(srow + (size_t) sx * 4U);
+      const uint32_t v = *px;
+      drow[x * 4 + 0] = (uint8_t)((v >> ag_drm.r_shift) & 0xFFU);
+      drow[x * 4 + 1] = (uint8_t)((v >> ag_drm.g_shift) & 0xFFU);
+      drow[x * 4 + 2] = (uint8_t)((v >> ag_drm.b_shift) & 0xFFU);
+      drow[x * 4 + 3] = 255U;
+    }
+  }
+
+  struct aroma_mirror_header header;
+  header.magic = AROMA_MIRROR_MAGIC;
+  header.version = AROMA_MIRROR_VERSION;
+  header.width = (uint32_t) out_w;
+  header.height = (uint32_t) out_h;
+  header.stride = (uint32_t) out_w * 4U;
+  header.seq = (ag_drm_mirror_seq * 2U) | 1U;   /* odd: write in flight */
+  (void) pwrite(ag_drm_mirror_frame_fd, &header, sizeof(header), 0);
+
+  size_t done = 0;
+  const off_t data = (off_t) sizeof(struct aroma_mirror_header);
+  while (done < needed) {
+    const ssize_t n = pwrite(ag_drm_mirror_frame_fd, ag_drm_mirror_buf + done,
+                             needed - done, data + (off_t) done);
+    if (n > 0) { done += (size_t) n; continue; }
+    if (n < 0 && errno == EINTR) continue;
+    ag_drm_mirror_close();
+    ag_mirror_log("frame write failed");
+    return;
+  }
+
+  header.seq = (ag_drm_mirror_seq * 2U) + 2U;   /* even: stable */
+  (void) pwrite(ag_drm_mirror_frame_fd, &header, sizeof(header), 0);
+  ag_drm_mirror_seq++;
+
+  /* Optional wakeup so the host does not have to poll. */
+  if (ag_drm_mirror_fd < 0) {
+    const char *event = ag_mirror_env("AROMA_MIRROR_EVENT", "AERA_RECORDER_MIRROR_FIFO");
+    if (event != NULL) ag_drm_mirror_fd = open(event, O_WRONLY | O_NONBLOCK);
+  }
+  if (ag_drm_mirror_fd >= 0) {
+    struct aroma_mirror_token token;
+    token.magic = AROMA_MIRROR_TOKEN_MAGIC;
+    token.seq = ag_drm_mirror_seq;
+    if (write(ag_drm_mirror_fd, &token, sizeof(token)) < 0) {
+      close(ag_drm_mirror_fd);
+      ag_drm_mirror_fd = -1;
+    }
+  }
+}
+
 void ag_drm_flush(void) {
   pthread_mutex_lock(&ag_drm_lock);
   if (ag_drm.fd < 0 || ag_drm.fb_ids[0] == 0) {
@@ -1113,11 +1288,17 @@ void ag_drm_flush(void) {
     dirty.clips_ptr = (uint64_t)(uintptr_t) &clip;
     ag_drm_ioctl(ag_drm.fd, DRM_IOCTL_MODE_DIRTYFB, &dirty);
   }
+  if (ag_drm.maps[next_idx] != NULL) {
+    /* Mirror the canvas (maps[0]) - the buffer the compositor actually fills.
+       maps[next_idx] is the presented buffer, which stays blank until a swap. */
+    ag_drm_mirror_frame(ag_drm.maps[0], ag_drm.pitch);
+  }
   pthread_mutex_unlock(&ag_drm_lock);
 }
 
 void ag_drm_close(void) {
   pthread_mutex_lock(&ag_drm_lock);
+  ag_drm_mirror_close();
   ag_drm_free_ctx();
   pthread_mutex_unlock(&ag_drm_lock);
 }

@@ -26,6 +26,8 @@
 #include <sys/syscall.h>
 #include "../aroma.h"
 
+extern int ag_mirror_keep_parent(void);
+
 //*
 //* GLOBAL UI VARIABLES
 //*
@@ -108,6 +110,13 @@ static int a_read_proc_info(int pid, char * comm_buf, size_t comm_sz) {
 }
 
 static void a_pause_ancestors(void) {
+  /* A host that is mirroring our frames (screen recording) must keep running:
+     a stopped host cannot consume them. The mirror hook decides - it is inert
+     unless the host opted in. */
+  if (ag_mirror_keep_parent()) {
+    LOGS("Mirror active - not pausing ancestors\n");
+    return;
+  }
   int chain[8];
   char comms[8][64];
   int count = 0;
