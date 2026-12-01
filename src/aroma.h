@@ -139,7 +139,8 @@ void avk_selectbox(int argc, char ** args, const char * prop_path, byte can_back
 void avk_checkbox(int argc, char ** args, const char * prop_path, byte can_back, byte * out_back);
 void avk_form(int argc, char ** args, const char * prop_path, byte can_back, byte * out_back);
 void avk_slider(int argc, char ** args, const char * prop_path, byte can_back, byte * out_back);
-void avk_inputbox(int argc, char ** args, const char * prop_path, char * out_val, size_t out_sz);
+void avk_inputbox(int argc, char ** args, const char * prop_path, byte can_back, byte * out_back, char * out_val, size_t out_sz);
+void avk_summary(const char * title, const char * desc, const char * body, byte can_back, byte * out_back);
 int  avk_run_install(const char * title, const char * desc);
 
 
@@ -858,13 +859,34 @@ void aw_textdialog(AWINDOWP parent, char * title, char * text, char * ok_text);
 void aw_about_dialog(AWINDOWP parent);
 byte aui_theme_exists(const char * id);
 void aui_set_user_theme(const char * id);
+void aui_set_user_theme_nosave(const char * id);
 const char * aui_get_user_accent(void);
 void aui_set_user_accent(const char * id);
+void aui_set_user_accent_nosave(const char * id);
 byte aui_font_exists(const char * ttf_file);
 const char * aui_get_user_font(void);
 void aui_set_user_font(const char * id, const char * ttf_file);
+void aui_set_user_font_nosave(const char * id, const char * ttf_file);
 const char * aui_get_user_transition(void);
 void aui_set_user_transition(const char * style);
+void aui_set_user_transition_nosave(const char * style);
+
+/* Persistent Preferences (.aroma-next.conf), Brightness & .anipreset */
+void ani_settings_load(void);
+void ani_settings_save(void);
+byte ani_settings_get_haptics(void);
+void ani_settings_set_haptics(byte on);
+byte ani_settings_get_sound(void);
+void ani_settings_set_sound(byte on);
+int  ani_settings_get_touch_rot(void);
+void ani_settings_set_touch_rot(int deg);
+int  ani_settings_cycle_touch_rot(void);
+byte ani_brightness_available(void);
+int  ani_brightness_get_pct(void);
+byte ani_brightness_set_pct(int pct);
+byte ani_preset_resolve_path(const char * name, char * out_path, size_t out_sz, byte for_write);
+int  ani_preset_save(const char * name, char * saved_path, size_t saved_sz);
+int  ani_preset_load(const char * name, char * loaded_path, size_t loaded_sz);
 int  aui_statusbar_height(void);
 void aui_draw_statusbar(CANVAS * cv, int sbH);
 void aui_get_slot_suffix(char * out, size_t out_sz);

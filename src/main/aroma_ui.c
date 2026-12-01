@@ -21,6 +21,7 @@
  *
  */
 
+#include <dirent.h>         //-- Directory Traversal for summary()
 #include <sys/stat.h>       //-- Filesystem Stats
 #include <time.h>           //-- Clock for Top Status Bar
 #include "../edify/expr.h"  //-- Edify Parser
@@ -63,7 +64,7 @@ const char * aui_get_user_transition(void) {
   return "slide";
 }
 
-void aui_set_user_transition(const char * style) {
+void aui_set_user_transition_nosave(const char * style) {
   if (style == NULL) return;
   aroma_has_user_transition = 1;
   if (strcmp(style, "stack") == 0)      transition_style = 4;
@@ -71,6 +72,11 @@ void aui_set_user_transition(const char * style) {
   else if (strcmp(style, "zoom") == 0)  transition_style = 10;
   else if (strcmp(style, "none") == 0)  transition_style = 12;
   else                                  transition_style = 0;
+}
+
+void aui_set_user_transition(const char * style) {
+  aui_set_user_transition_nosave(style);
+  ani_settings_save();
 }
 PNGCANVAS * pico_back = NULL;
 PNGCANVAS * pico_next = NULL;
@@ -320,12 +326,17 @@ static void aui_apply_accent_colors(void) {
   acfg()->scrollbar    = c1;
 }
 
-void aui_set_user_accent(const char * id) {
+void aui_set_user_accent_nosave(const char * id) {
   aroma_has_user_accent = 1;
   snprintf(aroma_user_accent, sizeof(aroma_user_accent), "%s", (id && id[0]) ? id : "default");
   aroma_accent_dirty = 1;
   aroma_theme_new_request = 1;
   aui_isbgredraw = 1;
+}
+
+void aui_set_user_accent(const char * id) {
+  aui_set_user_accent_nosave(id);
+  ani_settings_save();
 }
 
 void aui_get_slot_suffix(char * out, size_t out_sz) {
@@ -534,7 +545,7 @@ static void aui_detect_font_id(const char * spec) {
   }
 }
 
-void aui_set_user_font(const char * id, const char * ttf_file) {
+void aui_set_user_font_nosave(const char * id, const char * ttf_file) {
   if (id == NULL || ttf_file == NULL || ttf_file[0] == '\0') {
     return;
   }
@@ -548,6 +559,11 @@ void aui_set_user_font(const char * id, const char * ttf_file) {
   request_font_change(0, sm_sz, spec, 1);
   request_font_change(1, bg_sz, spec, 1);
   aui_isbgredraw = 1;
+}
+
+void aui_set_user_font(const char * id, const char * ttf_file) {
+  aui_set_user_font_nosave(id, ttf_file);
+  ani_settings_save();
 }
 
 byte aroma_theme_update();
@@ -587,7 +603,7 @@ byte aui_theme_exists(const char * id) {
   return 0;
 }
 
-void aui_set_user_theme(const char * id) {
+void aui_set_user_theme_nosave(const char * id) {
   aroma_has_user_theme = 1;
   snprintf(aroma_user_theme, sizeof(aroma_user_theme), "%s", (id != NULL) ? id : "");
   snprintf(aroma_theme_request, sizeof(aroma_theme_request), "%s", aroma_user_theme);
@@ -598,6 +614,11 @@ void aui_set_user_theme(const char * id) {
   }
   aroma_theme_new_request = 1;
   aui_isbgredraw = 1;
+}
+
+void aui_set_user_theme(const char * id) {
+  aui_set_user_theme_nosave(id);
+  ani_settings_save();
 }
 byte aroma_theme_update() {
   //-- Parse The Prop
@@ -4752,8 +4773,16 @@ Value * AROMA_INPUTBOX(const char * name, State * state, int argc, Expr * argv[]
 
   if (a_volkey_mode()) {
     char vk_val[512];
-    avk_inputbox(argc, args, path, vk_val, sizeof(vk_val));
+    byte can_back = ((aparse_backpos > 0) && (aparse_backpos > aparse_installpos)) ? 1 : 0;
+    byte go_back = 0;
+    avk_inputbox(argc, args, path, can_back, &go_back, vk_val, sizeof(vk_val));
     _FREEARGS();
+    if (go_back && can_back) {
+      aparse_startpos = aparse_backpos;
+      aparse_backpos  = 0;
+      aparse_isback   = 1;
+      return NULL;
+    }
     _FINISHBACK();
     return StringValue(strdup(vk_val));
   }
@@ -4791,6 +4820,208 @@ Value * AROMA_INPUTBOX(const char * name, State * state, int argc, Expr * argv[]
   aui_set_prop_key(path, key, out_buf);
   _FINISHBACK();
   return StringValue(strdup(out_buf));
+}
+
+static void aui_append_prop_summary(char * out, size_t out_sz, const char * fname) {
+  char full[384];
+  snprintf(full, sizeof(full), "%s/%s", AROMA_TMP, fname);
+  FILE * fp = fopen(full, "rb");
+  if (!fp) return;
+
+  size_t cur = strlen(out);
+  int added_hdr = 0;
+  char line[512];
+  while (fgets(line, sizeof(line), fp) != NULL && cur + 96 < out_sz) {
+    char * nl = strpbrk(line, "\r\n");
+    if (nl) *nl = '\0';
+    if (line[0] == '\0' || line[0] == '#') continue;
+    char * eq = strchr(line, '=');
+    if (!eq) continue;
+    *eq = '\0';
+    const char * k = line;
+    const char * v = eq + 1;
+    if (!added_hdr) {
+      cur += (size_t) snprintf(out + cur, out_sz - cur, "<b>%s</b>\n", fname);
+      added_hdr = 1;
+    }
+    if (strstr(k, "superkey") || strstr(k, "password") || strstr(k, "secret")) {
+      cur += (size_t) snprintf(out + cur, out_sz - cur, "  • %s: <i>(masked)</i>\n", k);
+    } else {
+      cur += (size_t) snprintf(out + cur, out_sz - cur, "  • %s: <b>%s</b>\n", k, v[0] ? v : "(empty)");
+    }
+  }
+  if (added_hdr && cur + 2 < out_sz) {
+    cur += (size_t) snprintf(out + cur, out_sz - cur, "\n");
+  }
+  fclose(fp);
+}
+
+//*
+//* summary(title, desc, ico [, propfiles])
+//* Pre-flash Material 3 review screen summarizing semicolon-separated .prop files (or "*" for all).
+//*
+Value * AROMA_SUMMARY(const char * name, State * state, int argc, Expr * argv[]) {
+  _INITBACK();
+  if (argc != 3 && argc != 4) {
+    return ErrorAbort(state, "%s() expects 3 or 4 args (title,desc,ico[,propfiles]), got %d", name, argc);
+  }
+
+  ag_setbusy();
+  _INITARGS();
+  char title[128], desc[512], ico[128], spec[512];
+  snprintf(title, sizeof(title), "%s", args[0]);
+  snprintf(desc,  sizeof(desc),  "%s", args[1]);
+  snprintf(ico,   sizeof(ico),   "%s", args[2]);
+  snprintf(spec,  sizeof(spec),  "%s", (argc == 4 && args[3] && args[3][0]) ? args[3] : "*");
+  _FREEARGS();
+
+  char * body = (char *) calloc(1, 16384);
+  if (!body) return StringValue(strdup(""));
+
+  if (strcmp(spec, "*") == 0) {
+    DIR * d = opendir(AROMA_TMP);
+    if (d) {
+      struct dirent * ent;
+      while ((ent = readdir(d)) != NULL) {
+        const char * fn = ent->d_name;
+        size_t fl = strlen(fn);
+        if (fl < 6 || strcmp(fn + fl - 5, ".prop") != 0) continue;
+        if (strcmp(fn, "env.prop") == 0 || strcmp(fn, "probe.prop") == 0 ||
+            strcmp(fn, "scan.prop") == 0 || strcmp(fn, "manifest.prop") == 0) continue;
+        aui_append_prop_summary(body, 16384, fn);
+      }
+      closedir(d);
+    }
+  } else {
+    char * p = spec;
+    while (*p) {
+      char * sep = strchr(p, ';');
+      if (sep) *sep = '\0';
+      if (*p) aui_append_prop_summary(body, 16384, p);
+      if (!sep) break;
+      p = sep + 1;
+    }
+  }
+  if (body[0] == '\0') {
+    snprintf(body, 16384, "<i>No saved configuration entries found yet.</i>\n");
+  }
+
+  if (a_volkey_mode()) {
+    byte can_back = ((aparse_backpos > 0) && (aparse_backpos > aparse_installpos)) ? 1 : 0;
+    byte go_back = 0;
+    avk_summary(title, desc, body, can_back, &go_back);
+    free(body);
+    if (go_back && can_back) {
+      aparse_startpos = aparse_backpos;
+      aparse_backpos  = 0;
+      aparse_isback   = 1;
+      return NULL;
+    }
+    _FINISHBACK();
+    return StringValue(strdup("1"));
+  }
+
+  aui_setbg(title);
+  int pad  = agdp() * 4;
+  int chkW = agw() - (pad * 2);
+  int bntH = agdp() * 20;
+  int chkH = agh() - (aui_minY + bntH + (pad * 4));
+  int chkY = aui_minY + pad;
+  int btnY = chkY + chkH + (pad * 2);
+
+  aui_drawnav(&aui_win_bg, 0, btnY - pad, agw(), bntH + (pad * 2));
+
+  PNGCANVAS ap;
+  byte imgE = 0;
+  int imgA = 0, imgW = 0, imgH = 0;
+  int tifX = pad * 2, imgX = pad;
+  int tifY = chkY, imgY = chkY;
+  if (apng_load(&ap, ico)) {
+    imgE = 1;
+    imgW = min(ap.w, agdp() * 30);
+    imgH = min(ap.h, agdp() * 30);
+    imgA = imgW;
+    tifX += imgA;
+  }
+  int txtH = ag_txtheight(chkW - ((pad * 2) + imgA), desc, 0);
+  if (imgE) {
+    if (txtH < imgH) { tifY += (imgH - txtH) / 2; txtH = imgH; }
+    apng_stretch(&aui_win_bg, &ap, imgX, imgY, imgW, imgH, 0, 0, ap.w, ap.h);
+    apng_close(&ap);
+  }
+  ag_textf(&aui_win_bg, chkW - ((pad * 2) + imgA), tifX + 1, tifY + 1, desc, acfg()->winbg, 0);
+  ag_text(&aui_win_bg, chkW - ((pad * 2) + imgA), tifX, tifY, desc, acfg()->winfg, 0);
+
+  chkY += txtH + pad;
+  chkH -= txtH + pad;
+
+  AWINDOWP hWin = aw(&aui_win_bg);
+  actext(hWin, pad, chkY, chkW, chkH, body, 0);
+
+  int nPad    = agdp() * 2;
+  int nHeight = bntH + agdp() * 4;
+  int nWidth  = floor((agw() - (nPad * 2) - nHeight) / 2);
+  int nY      = btnY - agdp() * 2;
+  if ((aparse_backpos > 0) && (aparse_backpos > aparse_installpos)) {
+    imgbtn(hWin, nPad, nY, nWidth, nHeight, aui_back_icon(), acfg()->text_back, 4, 5);
+  }
+  imgbtn(hWin, nPad + nWidth + nHeight, nY, nWidth, nHeight, aui_next_icon(), acfg()->text_next, 5, 6);
+  ACONTROLP menubtn = imgbtn(hWin, nPad + nWidth, nY, nHeight, nHeight, aui_menu_icon(), NULL, 4, 200);
+
+  aw_show_ex(hWin, is_back_request, 0, menubtn);
+  byte ondispatch = 1;
+  while (ondispatch) {
+    dword msg = aw_dispatch(hWin);
+    switch (aw_gm(msg)) {
+      case 6: ondispatch = 0; break;
+      case 5:
+        if ((aparse_backpos > 0) && (aparse_backpos > aparse_installpos)) {
+          aparse_startpos = aparse_backpos;
+          aparse_backpos  = 0;
+          aparse_isback   = 1;
+          ondispatch      = 0;
+        }
+        break;
+      case 4: func_pos = -4; ondispatch = 0; break;
+      case 7:
+        aparse_startpos = func_pos;
+        aparse_backpos  = 0;
+        aparse_isback   = 1;
+        ondispatch      = 0;
+        break;
+    }
+  }
+  aw_destroy(hWin);
+  free(body);
+  if (aparse_isback) return NULL;
+  _FINISHBACK();
+  return StringValue(strdup("1"));
+}
+
+//*
+//* preset_save([name]) / preset_load([name])
+//* 1-tap .anipreset export & reload (100% compatible with BOOTMODE=1 --preset).
+//*
+Value * AROMA_PRESET_SAVE(const char * name, State * state, int argc, Expr * argv[]) {
+  if (argc > 1) return ErrorAbort(state, "%s() expects 0 or 1 arg ([name]), got %d", name, argc);
+  char pname[128] = "default";
+  if (argc == 1) {
+    char * s = Evaluate(state, argv[0]);
+    if (s) { snprintf(pname, sizeof(pname), "%s", s); free(s); }
+  }
+  int n = ani_preset_save(pname, NULL, 0);
+  return StringValue(strdup((n >= 0) ? "1" : "0"));
+}
+
+Value * AROMA_PRESET_LOAD(const char * name, State * state, int argc, Expr * argv[]) {
+  if (argc > 1) return ErrorAbort(state, "%s() expects 0 or 1 arg ([name]), got %d", name, argc);
+  char pname[128] = "default";
+  if (argc == 1) {
+    char * s = Evaluate(state, argv[0]);
+    if (s) { snprintf(pname, sizeof(pname), "%s", s); free(s); }
+  }
+  int n = ani_preset_load(pname, NULL, 0);
+  return StringValue(strdup((n > 0) ? "1" : "0"));
 }
 
 //*
@@ -5133,6 +5364,9 @@ void RegisterAroma() {
   RegisterFunction("menubox",       AROMA_MENUBOX);       //-- MENUBOX
   RegisterFunction("slider",        AROMA_SLIDER);        //-- INTERACTIVE SLIDER CONTROL
   RegisterFunction("inputbox",      AROMA_INPUTBOX);      //-- NATIVE TOUCH KEYBOARD INPUT PROMPT
+  RegisterFunction("summary",       AROMA_SUMMARY);       //-- MATERIAL 3 PRE-FLASH REVIEW CARD
+  RegisterFunction("preset_save",   AROMA_PRESET_SAVE);   //-- EXPORT .anipreset FILE
+  RegisterFunction("preset_load",   AROMA_PRESET_LOAD);   //-- RELOAD .anipreset FILE
   RegisterFunction("live_appearance", AROMA_LIVE_APPEARANCE); //-- STAY-OPEN LIVE THEME/ACCENT/FONT/TRANSITION PICKER
   //-- INSTALL UI
   RegisterFunction("install",       AROMA_INSTALL);       //-- START INSTALLATION PROCCESS
@@ -5228,8 +5462,9 @@ byte aui_start() {
     ag_canvas(&aui_win_bg, agw(), agh());
   }
   aparse_installpos = 0;
-  //-- Init Config and Fonts
+  //-- Init Config, Fonts & Persistent User Preferences (.aroma-next.conf)
   acfg_init();
+  ani_settings_load();
   
   do {
     alang_release();

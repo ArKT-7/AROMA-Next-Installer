@@ -8,11 +8,119 @@ for arm64-v8a (aarch64), armeabi-v7a (arm), and x86_64, plus flashable ZIPs.
 import argparse
 import datetime
 import os
+import re
 import shutil
 import subprocess
 import sys
 import zipfile
 from pathlib import Path
+
+ANI_REGISTERED_FUNCS = {
+    "setcolor", "ini_set", "ini_get", "calibrate", "calibrate_matrix", "calibtool",
+    "theme", "accent", "is_volkey", "fontload", "fontresload", "loadlang", "lang",
+    "getvar", "setvar", "appendvar", "prependvar", "file_getprop", "prop", "zipprop",
+    "resprop", "sysprop", "property_get", "writetmpfile", "write", "readtmpfile", "read",
+    "ziptotmp", "restotmp", "readfile", "readfile_aroma", "zipread", "resread",
+    "zipexec", "resexec", "run_program", "exec", "anisplash", "splash", "checkbox",
+    "form", "selectbox", "textbox", "viewbox", "checkviewbox", "agreebox", "menubox",
+    "slider", "inputbox", "summary", "preset_save", "preset_load", "sound",
+    "net_status", "require_network", "live_appearance", "install", "filemanager",
+    "alert", "textdialog", "confirm", "getdisksize", "getdiskfree", "getdiskusedpercent",
+    "cmp", "cal", "iif", "exit", "pleasewait", "reboot", "back", "goto", "gotolabel",
+    "include", "eval",
+}
+
+ANI_BUILTIN_ICONS = {
+    "@welcome", "@install", "@installbutton", "@customize", "@personalize", "@apps",
+    "@info", "@alert", "@confirm", "@update", "@license", "@agreement", "@default",
+    "@next", "@back", "@finish", "@menu",
+}
+
+
+def lint_aroma_config(cfg_path: Path) -> list[str]:
+    """Static Edify linter for aroma-config / *.edify files. Returns list of error strings."""
+    errors: list[str] = []
+    warnings: list[str] = []
+    raw = cfg_path.read_bytes()
+    if len(raw) >= 65536:
+        errors.append(f"{cfg_path}: exceeds 65536-byte MAX_FILE_GETPROP_SIZE ({len(raw)} bytes)")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        return [f"{cfg_path}: invalid UTF-8 ({exc})"]
+
+    if "\r" in text:
+        warnings.append(f"{cfg_path}: contains CR (CRLF) line endings; use LF")
+
+    # Strip comments and tokenize strings/parens/identifiers
+    i, n = 0, len(text)
+    in_str, depth = False, 0
+    cur_str: list[str] = []
+    strings: list[str] = []
+    code_chars: list[str] = []
+    while i < n:
+        ch = text[i]
+        if in_str:
+            if ch == "\\" and i + 1 < n:
+                cur_str.append(text[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_str = False
+                strings.append("".join(cur_str))
+                cur_str = []
+                code_chars.append('""')
+                i += 1
+                continue
+            cur_str.append(ch)
+            i += 1
+            continue
+        if ch == "#":
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        if ch == '"':
+            in_str = True
+            cur_str = []
+            i += 1
+            continue
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth < 0:
+                errors.append(f"{cfg_path}: unmatched ')'")
+                depth = 0
+        code_chars.append(ch)
+        i += 1
+
+    if in_str:
+        errors.append(f"{cfg_path}: unterminated string literal")
+    if depth != 0:
+        errors.append(f"{cfg_path}: unbalanced parentheses (depth={depth})")
+
+    stripped = "".join(code_chars)
+    ifs = len(re.findall(r"\bif\b", stripped))
+    endifs = len(re.findall(r"\bendif\b", stripped))
+    if ifs != endifs:
+        errors.append(f"{cfg_path}: unbalanced if/endif (if={ifs}, endif={endifs})")
+
+    funcs = set(re.findall(r"\b([a-zA-Z_][a-zA-Z0-9_]*)\s*\(", stripped)) - {"if"}
+    unknown = sorted(funcs - ANI_REGISTERED_FUNCS)
+    if unknown:
+        errors.append(f"{cfg_path}: unregistered Edify function(s): {', '.join(unknown)}")
+
+    # Check @icon references (exact single-token strings starting with @)
+    for s in strings:
+        if s.startswith("@") and len(s) > 1 and " " not in s and not s.startswith("@center"):
+            if s not in ANI_BUILTIN_ICONS:
+                warnings.append(f"{cfg_path}: non-builtin icon '{s}' (ensure custom PNG exists in aroma/icons/)")
+
+    for w in warnings:
+        print(f"[lint WARN] {w}")
+    if not errors:
+        print(f"[lint OK]   {cfg_path} ({len(funcs)} funcs, {ifs} if/endif, {len(raw)} bytes)")
+    return errors
 
 ROOT = Path(__file__).resolve().parent
 
@@ -106,6 +214,7 @@ CORE_SRCS = [
     "src/main/aroma_ui.c",
     "src/main/aroma_installer.c",
     "src/main/aroma_log.c",
+    "src/main/aroma_settings.c",
     "src/main/aroma_filemanager.c",
     "src/main/aroma_volkey.c",
     "src/main/aroma.c",
@@ -244,7 +353,18 @@ def main() -> None:
     ap.add_argument("--zig", help="Path to zig executable")
     ap.add_argument("--arch", nargs="+", default=["arm64", "arm32"], choices=list(TARGETS.keys()))
     ap.add_argument("--no-zip", action="store_true")
+    ap.add_argument("--check-config", nargs="+", metavar="PATH", help="Lint one or more aroma-config / *.edify files and exit")
     args = ap.parse_args()
+
+    if args.check_config:
+        all_errs: list[str] = []
+        for cp in args.check_config:
+            all_errs.extend(lint_aroma_config(Path(cp)))
+        if all_errs:
+            for e in all_errs:
+                print(f"[lint FAIL] {e}", file=sys.stderr)
+            raise SystemExit(1)
+        return
 
     zig = find_zig(args.zig)
     built: dict[str, Path] = {}

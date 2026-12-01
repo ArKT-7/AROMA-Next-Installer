@@ -2520,6 +2520,139 @@ static void aw_draw_bottom_sheet_bg(CANVAS * cv, int winX, int winY, int winW, i
   }
 }
 
+static void aw_brightness_dialog(AWINDOWP parent) {
+  if (!ani_brightness_available()) return;
+
+  CANVAS * tmpc = aw_muteparent(parent);
+  on_dialog_window = 2;
+  ag_rectopa(agc(), 0, 0, agw(), agh(), 0x0000, 180);
+
+  int pad    = agdp() * 5;
+  int winW   = agw() - (pad * 2);
+  int titH   = ag_fontheight(1) + (pad * 2);
+  int cardH  = ag_fontheight(1) + ag_fontheight(0) + (agdp() * 34);
+  int btnH   = agdp() * 20;
+  int winH   = titH + cardH + (btnH * 2) + (pad * 5);
+  int winX   = pad;
+  int winY   = (agh() - winH) / 2;
+  int inX    = winX + pad;
+  int inW    = winW - (pad * 2);
+
+  CANVAS bg;
+  ag_canvas(&bg, agw(), agh());
+  ag_draw(&bg, agc(), 0, 0);
+  aw_draw_bottom_sheet_bg(&bg, winX, winY, winW, winH);
+  ag_text(&bg, inW, inX, winY + pad, "Screen Brightness (5% min)", acfg_var.dialogfg, 1);
+
+  int cur_pct = ani_brightness_get_pct();
+  AWINDOWP hWin = aw(&bg);
+  int sldY = winY + titH + pad;
+  ACONTROLP sld = acslider(hWin, inX, sldY, inW, cardH, 5, 100, 5, cur_pct, "%");
+
+  int stepY = sldY + cardH + pad;
+  int halfW = (inW - pad) / 2;
+  acbutton(hWin, inX,               stepY, halfW, btnH, "- 5%", 0, 31);
+  acbutton(hWin, inX + halfW + pad, stepY, halfW, btnH, "+ 5%", 0, 32);
+
+  int doneY = stepY + btnH + pad;
+  ACONTROLP okbtn = acbutton(hWin, inX, doneY, inW, btnH, "Done", 0, 5);
+  aw_show_ex(hWin, 4, 0, okbtn);
+
+  int last_applied = cur_pct;
+  byte ondispatch = 1;
+  while (ondispatch) {
+    dword msg = aw_dispatch(hWin);
+    byte m = aw_gm(msg);
+    if (m == 31) {
+      acslider_step(sld, -1);
+      aw_draw(hWin);
+    } else if (m == 32) {
+      acslider_step(sld, 1);
+      aw_draw(hWin);
+    } else if (m == 5 || m == 6) {
+      ondispatch = 0;
+    }
+    int now_pct = acslider_getvalue(sld);
+    if (now_pct != last_applied) {
+      ani_brightness_set_pct(now_pct);
+      last_applied = now_pct;
+    }
+  }
+  ani_brightness_set_pct(acslider_getvalue(sld));
+
+  aw_destroy(hWin);
+  ag_ccanvas(&bg);
+  on_dialog_window = 0;
+  aw_unmuteparent(parent, tmpc);
+}
+
+static void aw_presets_submenu(AWINDOWP parent) {
+  CANVAS * tmpc = aw_muteparent(parent);
+  on_dialog_window = 2;
+  ag_rectopa(agc(), 0, 0, agw(), agh(), 0x0000, 180);
+
+  int item_cnt = 3;
+  int btnH   = agdp() * 20;
+  int pad    = aui_is_m3() ? (agdp() * 5) : (agdp() * 2);
+  int topPad = aui_is_m3() ? (agdp() * 10) : (agdp() * 2);
+  int vpad   = aui_is_m3() ? (agdp() * 3) : (agdp() * 1);
+  int winH   = topPad + ((btnH + vpad) * item_cnt) + pad;
+  int winW   = agw();
+  int winY   = agh() - winH;
+  int btnY   = winY + topPad;
+  int btnX   = pad;
+  int btnW   = winW - (pad * 2);
+
+  CANVAS bg;
+  ag_canvas(&bg, agw(), agh());
+  ag_draw(&bg, agc(), 0, 0);
+  aw_draw_bottom_sheet_bg(&bg, 0, winY, winW, winH);
+
+  AWINDOWP hWin = aw(&bg);
+  acbutton(hWin, btnX, btnY + ((btnH + vpad) * 0), btnW, btnH, "Save Current Preset (.anipreset)", 0, 21);
+  acbutton(hWin, btnX, btnY + ((btnH + vpad) * 1), btnW, btnH, "Load Saved Preset (.anipreset)",   0, 22);
+  ACONTROLP backbtn = acbutton(hWin, btnX, btnY + ((btnH + vpad) * 2), btnW, btnH, "Back", 0, 5);
+  aw_show_ex(hWin, 1, winY - 1, backbtn);
+
+  byte pick = 0;
+  byte ondispatch = 1;
+  while (ondispatch) {
+    dword msg = aw_dispatch(hWin);
+    byte m = aw_gm(msg);
+    if (m == 5)  { ondispatch = 0; }
+    if (m == 21) { pick = 1; ondispatch = 0; }
+    if (m == 22) { pick = 2; ondispatch = 0; }
+  }
+  aw_destroy(hWin);
+  ag_ccanvas(&bg);
+  on_dialog_window = 0;
+  aw_unmuteparent(parent, tmpc);
+
+  char path[420] = {0};
+  char msgbuf[640];
+  if (pick == 1) {
+    int n = ani_preset_save("default", path, sizeof(path));
+    if (n >= 0) {
+      snprintf(msgbuf, sizeof(msgbuf),
+               "Saved <b>%d</b> option(s) to:\n\n%s\n\nCompatible with both Touch GUI Reload and BOOTMODE=1 --preset!",
+               n, path);
+      aw_alert(parent, "Preset Saved", msgbuf, "@confirm", NULL);
+    } else {
+      aw_alert(parent, "Save Failed", "Could not write preset file (storage may be encrypted or read-only).", "@alert", NULL);
+    }
+  } else if (pick == 2) {
+    int n = ani_preset_load("default", path, sizeof(path));
+    if (n > 0) {
+      snprintf(msgbuf, sizeof(msgbuf),
+               "Loaded <b>%d</b> option(s) from:\n\n%s\n\nWizard controls will restore these saved choices automatically.",
+               n, path);
+      aw_alert(parent, "Preset Loaded", msgbuf, "@confirm", NULL);
+    } else {
+      aw_alert(parent, "No Saved Preset", "No saved .anipreset file was found for this project yet.", "@info", NULL);
+    }
+  }
+}
+
 static byte aw_themes_submenu(AWINDOWP parent) {
   byte any_changed = 0;
   byte keep_hub = 1;
@@ -2529,7 +2662,8 @@ static byte aw_themes_submenu(AWINDOWP parent) {
     on_dialog_window = 2;
     ag_rectopa(agc(), 0, 0, agw(), agh(), 0x0000, 180);
 
-    int item_cnt = 5;
+    byte has_bl = ani_brightness_available();
+    int item_cnt = 5 + (has_bl ? 1 : 0);
     int btnH   = agdp() * 20;
     int pad    = aui_is_m3() ? (agdp() * 5) : (agdp() * 2);
     int topPad = aui_is_m3() ? (agdp() * 10) : (agdp() * 2);
@@ -2547,11 +2681,12 @@ static byte aw_themes_submenu(AWINDOWP parent) {
     ag_draw(&alertbg, agc(), 0, 0);
     aw_draw_bottom_sheet_bg(&alertbg, winX, winY, winW, winH);
 
-    char lbl_theme[96], lbl_accent[96], lbl_font[96], lbl_tr[96];
+    char lbl_theme[96], lbl_accent[96], lbl_font[96], lbl_tr[96], lbl_bl[96];
     snprintf(lbl_theme,  sizeof(lbl_theme),  "Theme: %s",        aw_theme_display_name(acfg_var.themename));
     snprintf(lbl_accent, sizeof(lbl_accent), "Accent Color: %s", aw_accent_display_name(aui_get_user_accent()));
     snprintf(lbl_font,   sizeof(lbl_font),   "Font: %s",         aw_font_display_name(aui_get_user_font()));
     snprintf(lbl_tr,     sizeof(lbl_tr),     "Transition: %s",   aw_transition_display_name(aui_get_user_transition()));
+    snprintf(lbl_bl,     sizeof(lbl_bl),     "Brightness: %d%%", ani_brightness_get_pct());
 
     AWINDOWP hWin = aw(&alertbg);
     int row = 0;
@@ -2559,6 +2694,9 @@ static byte aw_themes_submenu(AWINDOWP parent) {
     acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_accent, 0, 19);
     acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_font,   0, 16);
     acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_tr,     0, 18);
+    if (has_bl) {
+      acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_bl,   0, 20);
+    }
     ACONTROLP backbtn = acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, "Done", 0, 5);
     aw_show_ex(hWin, 1, winY - 1, backbtn);
 
@@ -2572,6 +2710,7 @@ static byte aw_themes_submenu(AWINDOWP parent) {
         case 19: pick = 4; ondispatch = 0; break;
         case 16: pick = 2; ondispatch = 0; break;
         case 18: pick = 3; ondispatch = 0; break;
+        case 20: pick = 5; ondispatch = 0; break;
       }
     }
 
@@ -2592,6 +2731,9 @@ static byte aw_themes_submenu(AWINDOWP parent) {
     else if (pick == 3) {
       aw_transition_dialog(parent);
     }
+    else if (pick == 5) {
+      aw_brightness_dialog(parent);
+    }
     else {
       keep_hub = 0;
     }
@@ -2605,7 +2747,7 @@ byte aw_showmenu(AWINDOWP parent) {
   on_dialog_window = 2;
   ag_rectopa(agc(),   0, 0, agw(), agh(), 0x0000, 180);
   byte in_fm = afm_is_active();
-  int item_cnt = in_fm ? 4 : 5;
+  int item_cnt = in_fm ? 4 : 6;
   int btnH   = agdp() * 20;
   int pad    = aui_is_m3() ? (agdp() * 5) : (agdp() * 2);
   int topPad = aui_is_m3() ? (agdp() * 10) : (agdp() * 2);
@@ -2623,12 +2765,13 @@ byte aw_showmenu(AWINDOWP parent) {
   ag_draw(&alertbg, agc(), 0, 0);
   //-- Draw Window Background (Material 3 Modal Bottom Sheet on AMOLED)
   aw_draw_bottom_sheet_bg(&alertbg, winX, winY, winW, winH);
-  //-- Create Window (Top -> Bottom: About, Appearance, Filemanager, Exit, Back)
+  //-- Create Window (Top -> Bottom: About, Appearance, Presets, Filemanager, Exit, Back)
   AWINDOWP hWin   = aw(&alertbg);
   int row = 0;
   acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, acfg_var.text_about, 0, 11);
   acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, "Appearance", 0, 15);
   if (!in_fm) {
+    acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, "Presets (.anipreset)", 0, 18);
     acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, "Filemanager", 0, 17);
   }
   acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, "Exit", 0, 14);
@@ -2675,6 +2818,11 @@ byte aw_showmenu(AWINDOWP parent) {
         res = 7;
         ondispatch = 0;
         break;
+
+      case 18:
+        res = 8;
+        ondispatch = 0;
+        break;
     }
   }
   
@@ -2704,6 +2852,10 @@ byte aw_showmenu(AWINDOWP parent) {
   }
   else if (res == 7) {
     afm_run(parent, NULL);
+    return 3;
+  }
+  else if (res == 8) {
+    aw_presets_submenu(parent);
     return 3;
   }
   

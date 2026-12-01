@@ -1152,31 +1152,157 @@ void avk_slider(int argc, char ** args, const char * prop_path, byte can_back, b
   aui_set_prop_key(prop_path, key, vbuf);
 }
 
-void avk_inputbox(int argc, char ** args, const char * prop_path, char * out_val, size_t out_sz) {
+void avk_inputbox(int argc, char ** args, const char * prop_path, byte can_back, byte * out_back, char * out_val, size_t out_sz) {
+  if (out_back) *out_back = 0;
   avk_print_header(args[0], args[1]);
   const char * key = args[4];
   const char * def = (argc >= 6 && args[5]) ? args[5] : "";
-  int max_len = (argc >= 7 && args[6]) ? atoi(args[6]) : 511;
-  if (max_len <= 0 || max_len > 511) max_len = 511;
+  int max_len = (argc >= 7 && args[6]) ? atoi(args[6]) : 255;
+  if (max_len <= 0 || max_len > 511) max_len = 255;
 
   char val[512];
   snprintf(val, sizeof(val), "%s", def);
+  if ((int) strlen(val) > max_len) val[max_len] = '\0';
 
+  /* 1. Unattended --preset / AROMA_PRESET fast-path */
   if (avk_has_preset()) {
     char * pv = avk_preset_lookup(args[3], key);
     if (pv) {
       snprintf(val, sizeof(val), "%s", pv);
       free(pv);
+      if ((int) strlen(val) > max_len) val[max_len] = '\0';
+    }
+    aui_set_prop_key(prop_path, key, val);
+    avk_printf("  [PRESET] %s=%s", key, val[0] ? "<set>" : "<empty>");
+    if (out_val && out_sz > 0) snprintf(out_val, out_sz, "%s", val);
+    return;
+  }
+
+  /* 2. Interactive Quick Menu: Keep Default | Edit Text | Clear | Back */
+  const int opt_cnt = can_back ? 4 : 3;
+  int sel = 0;
+  avk_printf("  Current Value: %s", val[0] ? val : "(empty)");
+  avk_emit_single_line("  [VOL+] Next Action  |  [VOL-] Select");
+
+  while (1) {
+    const char * lbl = (sel == 0) ? "Keep Current / Default" :
+                       (sel == 1) ? "Edit Text (Volume-Key Picker)" :
+                       (sel == 2) ? "Clear (Set Empty)" : "<- Go Back";
+    avk_printf("  > [%d/%d] %s", sel + 1, opt_cnt, lbl);
+    int k = avk_wait_key();
+    if (k == AVK_KEY_BACK && can_back) {
+      avk_emit_single_line("  <- Back");
+      if (out_back) *out_back = 1;
+      return;
+    }
+    if (k == AVK_KEY_UP) {
+      sel = (sel + 1) % opt_cnt;
+    } else {
+      break;
     }
   }
-  if ((int) strlen(val) > max_len) {
-    val[max_len] = '\0';
+
+  if (can_back && sel == 3) {
+    avk_emit_single_line("  <- Back");
+    if (out_back) *out_back = 1;
+    return;
+  }
+  if (sel == 2) {
+    val[0] = '\0';
+    avk_emit_single_line("  [*] Cleared.");
+  } else if (sel == 1) {
+    /* Compact 2-level group -> character editor so users don't step through 60+ chars linearly */
+    static const char * const GROUP_NAMES[] = {
+      "[DONE - Save & Continue]",
+      "Lowercase (a-z)",
+      "Uppercase (A-Z)",
+      "Digits (0-9)",
+      "Symbols (. - _ / @ :)",
+      "[Space]",
+      "[Backspace]",
+      "[Clear All]"
+    };
+    static const char * const GROUP_CHARS[] = {
+      "",
+      "abcdefghijklmnopqrstuvwxyz",
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+      "0123456789",
+      ".-_/@:"
+    };
+    const int gcnt = 8;
+    int gidx = 1;
+    avk_emit_single_line("  [VOL+] Cycle  |  [VOL-] Select  |  [Hold VOL-] Backspace");
+    while (1) {
+      avk_printf("  Text: \"%s_\"  |  > %s", val, GROUP_NAMES[gidx]);
+      int k = avk_wait_key();
+      if (k == AVK_KEY_BACK) {
+        size_t l = strlen(val);
+        if (l > 0) val[l - 1] = '\0';
+        continue;
+      }
+      if (k == AVK_KEY_UP) {
+        gidx = (gidx + 1) % gcnt;
+        continue;
+      }
+      if (gidx == 0) break; /* DONE */
+      if (gidx == 5) {
+        size_t l = strlen(val);
+        if ((int) l < max_len && l + 1 < sizeof(val)) { val[l] = ' '; val[l + 1] = '\0'; }
+        continue;
+      }
+      if (gidx == 6) {
+        size_t l = strlen(val);
+        if (l > 0) val[l - 1] = '\0';
+        continue;
+      }
+      if (gidx == 7) {
+        val[0] = '\0';
+        continue;
+      }
+      /* Pick character within selected group */
+      const char * set = GROUP_CHARS[gidx];
+      int slen = (int) strlen(set);
+      int cidx = 0;
+      while (1) {
+        avk_printf("  Text: \"%s_\"  |  Char: [%c]  ([VOL+] Next | [VOL-] Add | [Hold VOL-] Groups)", val, set[cidx]);
+        int ck = avk_wait_key();
+        if (ck == AVK_KEY_BACK) break;
+        if (ck == AVK_KEY_UP) {
+          cidx = (cidx + 1) % slen;
+        } else {
+          size_t l = strlen(val);
+          if ((int) l < max_len && l + 1 < sizeof(val)) {
+            val[l] = set[cidx];
+            val[l + 1] = '\0';
+          }
+          break;
+        }
+      }
+    }
   }
 
   aui_set_prop_key(prop_path, key, val);
-  avk_printf("  [INPUT] %s=%s (headless VolKey mode: uses preset/default)", key, val[0] ? "<set>" : "<empty>");
-  if (out_val && out_sz > 0) {
-    snprintf(out_val, out_sz, "%s", val);
+  avk_printf("  [*] Saved %s=%s", key, val[0] ? val : "(empty)");
+  if (out_val && out_sz > 0) snprintf(out_val, out_sz, "%s", val);
+}
+
+void avk_summary(const char * title, const char * desc, const char * body, byte can_back, byte * out_back) {
+  if (out_back) *out_back = 0;
+  avk_print_header(title, desc);
+  if (body && body[0]) {
+    avk_print_rich(body);
+  }
+  if (avk_has_preset()) {
+    avk_emit_single_line("  [PRESET] Summary acknowledged.");
+    return;
+  }
+  avk_emit_single_line(can_back
+    ? "  [VOL+] Next  |  [VOL-] Back"
+    : "  [VOL+] or [VOL-] Continue");
+  int k = avk_wait_key();
+  if (can_back && (k == AVK_KEY_DOWN || k == AVK_KEY_BACK)) {
+    avk_emit_single_line("  <- Back");
+    if (out_back) *out_back = 1;
   }
 }
 

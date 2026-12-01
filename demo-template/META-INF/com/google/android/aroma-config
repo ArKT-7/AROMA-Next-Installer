@@ -10,7 +10,7 @@
 ###
 
 ini_set("rom_name",    "AROMA-Next Demo");
-ini_set("rom_version", "26.11-RC5");
+ini_set("rom_version", "26.12-RC1");
 ini_set("rom_author",  "Miustone");
 ini_set("rom_device",  "Universal arm64/arm32");
 ini_set("rom_date",    "2026");
@@ -88,7 +88,7 @@ live_appearance(
     "@personalize"
 );
 
-#-- Step 5: NEW Interactive Slider Control Showcase!
+#-- Step 5: Interactive Slider Control Showcase!
 slider(
     "Slider Control Showcase",
     "Drag the slider or tap - / + to tune an example ZRAM swap size (works with Volume Keys in BOOTMODE=1 too!):",
@@ -100,6 +100,17 @@ slider(
     "512",
     "4096",
     "MB"
+);
+
+#-- Step 5b: NEW Native Edify inputbox(...) Touch Keyboard & VolKey Text Picker Showcase!
+inputbox(
+    "Text Input Showcase",
+    "Enter a custom profile tag (Touch Keyboard in Recovery, Quick-Menu + Picker in BOOTMODE=1):",
+    "@personalize",
+    "profile.prop",
+    "profile_tag",
+    "MyDevice",
+    "32"
 );
 
 #-- Step 6: Live Modern Font Showcase (7 bundled OFL fonts — tap to preview live!)
@@ -164,11 +175,20 @@ if confirm(
     filemanager();
 endif;
 
+#-- Step 11b: NEW Material 3 Pre-Flash summary(...) Widget Showcase
+summary(
+    "Pre-Flash Configuration Review",
+    "Live summary automatically aggregated from your selected .prop files (also saveable via 3-Dot -> Presets):",
+    "@confirm",
+    "tuning.prop;profile.prop;checkbox_demo.prop"
+);
+
 #-- Step 12: Simulated Installation Progress
 ini_set("text_next", "Run Demo Install");
 viewbox(
     "Ready for Demo Install",
     "This runs the safe sample updater-script (no system files are modified).\n\n" +
+    "• <b>Profile Tag (inputbox):</b> " + prop("profile.prop", "profile_tag") + "\n" +
     "• <b>ZRAM Slider Value:</b> " + prop("tuning.prop", "zram_mb") + " MB\n" +
     "• <b>Theme / Accent:</b> " + ini_get("theme") + " / " + ini_get("accent") + "\n\n" +
     "Press <b>Run Demo Install</b> to test the progress bar and live log view.",
