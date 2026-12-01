@@ -58,14 +58,15 @@ include $(CLEAR_VARS)
     libs/png/arm/filter_neon_intrinsics.c \
     libs/png/arm/palette_neon_intrinsics.c
     
-  ## MINUTF8 & MINZIP SOURCE FILES
+  ## MINUTF8, MINZIP & STB_VORBIS SOURCE FILES
   LOCAL_SRC_FILES += \
     libs/minutf8/minutf8.c \
     libs/minzip/DirUtil.c \
     libs/minzip/Hash.c \
     libs/minzip/Inlines.c \
     libs/minzip/SysUtil.c \
-    libs/minzip/Zip.c
+    libs/minzip/Zip.c \
+    libs/stb_vorbis/stb_vorbis.c
   
   ## FREETYPE SOURCE FILES (FreeType 2.15.0)
   LOCAL_SRC_FILES += \

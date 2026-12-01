@@ -731,6 +731,7 @@ dword acchkopt_oninput(void * x, int action, ATEV * atev) {
                 ctl->ondraw(ctl);
                 aw_draw(ctl->win);
                 vibrate(30);
+                ani_audio_play("select");
                 break;
               }
               else {
@@ -754,6 +755,7 @@ dword acchkopt_oninput(void * x, int action, ATEV * atev) {
                 ctl->ondraw(ctl);
                 aw_draw(ctl->win);
                 vibrate(30);
+                ani_audio_play(d->items[i]->checked ? "select" : "deselect");
                 break;
               }
             }

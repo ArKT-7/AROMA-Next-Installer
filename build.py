@@ -156,13 +156,14 @@ CORE_SRCS = [
     "libs/png/arm/arm_init.c",
     "libs/png/arm/filter_neon_intrinsics.c",
     "libs/png/arm/palette_neon_intrinsics.c",
-    # minutf8 & minzip
+    # minutf8, minzip & stb_vorbis (Ogg Vorbis)
     "libs/minutf8/minutf8.c",
     "libs/minzip/DirUtil.c",
     "libs/minzip/Hash.c",
     "libs/minzip/Inlines.c",
     "libs/minzip/SysUtil.c",
     "libs/minzip/Zip.c",
+    "libs/stb_vorbis/stb_vorbis.c",
     # FreeType 2.15.0
     "libs/freetype/autofit/autofit.c",
     "libs/freetype/base/ftbase.c",

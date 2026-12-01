@@ -49,6 +49,7 @@ dword imgbtn_oninput(void * x, int action, ATEV * atev) {
         d->pushed = 0;
         
         if (aw_touchoncontrol(ctl, atev->x, atev->y)) {
+          ani_audio_play((d->touchmsg == 5) ? "back" : "tap");
           msg = aw_msg(d->touchmsg, 1, 0, 0);
         }
         else {

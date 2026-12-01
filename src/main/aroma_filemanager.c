@@ -713,6 +713,7 @@ byte afm_input_dialog_ex(AWINDOWP parent, const char * title, const char * desc,
       size_t addlen = strlen(ch);
       if (curlen + addlen <= (size_t) max_len && curlen + addlen + 1 < sizeof(text)) {
         strcat(text, ch);
+        ani_audio_play("key");
       }
     }
     else if (m == 60) {
@@ -726,16 +727,20 @@ byte afm_input_dialog_ex(AWINDOWP parent, const char * title, const char * desc,
       if (curlen + 1 <= (size_t) max_len && curlen + 2 < sizeof(text)) {
         text[curlen] = ' ';
         text[curlen + 1] = '\0';
+        ani_audio_play("key");
       }
     }
     else if (m == 63) {
       text[0] = '\0';
+      ani_audio_play("back");
     }
     else if (m == 64) {
       afm_utf8_pop_char(text);
+      ani_audio_play("back");
     }
     else if (m == 6) {
       snprintf(out_buf, out_sz, "%s", text);
+      ani_audio_play("ok");
       result = 1;
       running = 0;
     }

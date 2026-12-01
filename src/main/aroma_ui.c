@@ -1762,6 +1762,9 @@ Value * AROMA_INI_GET(const char * name, State * state, int argc, Expr * argv[])
   else if (strcmp(args[0], "sound") == 0) {
     snprintf(retval, 128, "%d", ani_settings_get_sound() ? 1 : 0);
   }
+  else if (strcmp(args[0], "sound_pack") == 0) {
+    snprintf(retval, 128, "%s", ani_settings_get_sound() ? ani_settings_get_sound_pack() : "silent");
+  }
   else if (strcmp(args[0], "touch_rot") == 0) {
     snprintf(retval, 128, "%d", ani_settings_get_touch_rot());
   }
@@ -2084,6 +2087,7 @@ Value * AROMA_ANISPLASH(const char * name, State * state, int argc, Expr * argv[
   }
   
   byte firstime = 1;
+  ani_audio_play("boot");
   
   while (loop_n-- > 0) {
     //-- Load PNG
@@ -2173,6 +2177,7 @@ Value * AROMA_SPLASH(const char * name, State * state, int argc, Expr * argv[]) 
   }
   
   ag_draw(NULL, &splashbg, 0, 0);
+  ani_audio_play("boot");
   //-- Release Arguments
   _FREEARGS();
   //-- Wait The Fade Transition

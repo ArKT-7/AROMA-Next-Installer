@@ -53,6 +53,7 @@ YourPackage.zip
 │   └── aroma/
 │       ├── icons/                    # Built-in UI icons (@welcome, @install, @customize, ...)
 │       ├── langs/                    # Built-in localizations (en, de, ru, cn, es, fr, it, ja, he, id)
+│       ├── sounds/                   # 5 UI sound packs (ani, google, miui, razer, retro) — .ogg & .wav
 │       ├── splash/                   # HiDPI nostalgia splash frames (a1..a6.png)
 │       ├── themes/                   # 8 bundled themes (amoled default + blacknwhite, ics, miui, miui4, touchwiz, franzyroy, generic)
 │       └── ttf/                      # 7 SIL OFL fonts (Google Sans default) + DroidSansFallback.ttf
@@ -508,7 +509,7 @@ Built directly into the shared AROMA-Next binary (`src/main/aroma_filemanager.c`
   - **5 VSYNC-Locked 60–120Hz Transitions:** `Fade` *(Default)*, `Slide`, `Stack`, `Zoom`, `None`.
   - **OLED-Safe Screen Brightness Slider (auto-hidden if unsupported):** Controls `/sys/class/backlight/*` (fallback `/sys/class/leds/lcd-backlight`) with an enforced **5% minimum brightness floor**.
   - **3-Tier Haptics Toggle (auto-hidden if no vibrator driver):** Probes `evdev EV_FF` (`FF_RUMBLE`) → `/sys/class/leds/vibrator` → `/sys/class/timed_output/vibrator/enable` for subtle 10–15 ms tactile feedback.
-  - **Zero-Dependency UI Sounds Toggle (auto-hidden if no `/dev/snd/pcm*p` node):** Pure Linux kernel ALSA PCM ioctls (`<sound/asound.h>`) playing non-blocking synthesized UI micro-sounds or 16-bit PCM `.wav` files.
+  - **Zero-Dependency UI Sound Packs (`3-Dot → Appearance → Sound Pack`, auto-hidden if no `/dev/snd/pcm*p` node):** Pure Linux kernel ALSA PCM + Control Mixer ioctls (`<sound/asound.h>`) with conservative speaker unmuting, native **Ogg Vorbis (`.ogg`)** decoding via public-domain `stb_vorbis`, and 16-bit PCM **`.wav`** playback. Ships with **5 selectable packs** (**`AROMA-Next Signature`**, **`Google Pixel`**, **`MIUI Nature`**, **`Razer Gaming`**, **`Console Retro`**, plus **`Silent`**) — tapping any pack plays a live preview chime! Custom packs live under `aroma/sounds/<pack>/<event>.{ogg,wav}` using the unified 10-event standard: `boot`, `tap`, `select`, `deselect`, `back`, `key`, `ok`, `warn`, `done`, `shutter`.
   - **Touch Rotation Override (`0° / 90° / 180° / 270°`):** Switchable in `Appearance` **or** by holding **`Vol+` + `Vol-` simultaneously for 3 seconds** (for tablets/ports with rotated touch panels; keeps `Vol-Down + Power` screenshots untouched).
 - **1-Tap Preset Export & Reload (`3-Dot → Presets` & `preset_save` / `preset_load`):** Save current wizard selections into `/sdcard/ANI/<Project>/<name>.anipreset` (automatically excluding secret/internal props such as `apatch_key.prop`) and reload them later in Touch GUI or `BOOTMODE=1 --preset`.
 - **Lossless PNG Screenshots in Recovery:** Press **`Vol-Down + Power`** on any screen! ANI flashes a thread-safe white shutter frame (`ag_refreshlock`), suppresses accidental touches, and encodes a **lossless 24-bit PNG** (~150–350 KB instead of 9 MB BMP) via `libpng 1.6.59` into `/sdcard/Pictures/AROMA-Next/AROMA-Next-NNN.png` (falling back beside the ZIP if `/sdcard` is encrypted).

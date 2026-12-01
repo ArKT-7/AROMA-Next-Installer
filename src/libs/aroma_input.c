@@ -552,6 +552,7 @@ static void aroma_start_rot_combo_timer(void) {
 static void aroma_do_screenshot() {
   rot_combo_gen++;
   vibrate(30);
+  ani_audio_play("shutter");
   LOGS("PRINT SCREEN...\n");
   ag_takescreenshoot();
   usleep(80000);

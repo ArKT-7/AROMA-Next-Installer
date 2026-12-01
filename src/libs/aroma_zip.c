@@ -43,6 +43,11 @@ void az_close() {
   mzCloseZipArchive(&zip);
 }
 
+//-- Check ZIP Entry Exists
+byte az_entry_exists(const char * zpath) {
+  return (mzFindZipEntry(&zip, zpath) != NULL) ? 1 : 0;
+}
+
 //-- Extract To Memory
 byte az_readmem(AZMEM * out, const char * zpath, byte bytesafe) {
   char z_path[256];

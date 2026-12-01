@@ -515,6 +515,7 @@ char * alang_get(char * key);
 //
 byte      az_init(const char * filename);                               // Init Zip Archive
 void      az_close();                                                   // Release Zip Archive
+byte      az_entry_exists(const char * zpath);                          // Check Zip Entry Exists
 byte      az_readmem(AZMEM * out, const char * zpath, byte bytesafe);   // Read Zip Item into Memory
 byte      az_extract(const char * zpath, const char * dest);            // Extract Zip Item into Filesystem
 
@@ -878,6 +879,9 @@ byte ani_settings_get_haptics(void);
 void ani_settings_set_haptics(byte on);
 byte ani_settings_get_sound(void);
 void ani_settings_set_sound(byte on);
+const char * ani_settings_get_sound_pack(void);
+void ani_settings_set_sound_pack(const char * pack);
+void ani_settings_set_sound_pack_nosave(const char * pack);
 int  ani_settings_get_touch_rot(void);
 void ani_settings_set_touch_rot(int deg);
 int  ani_settings_cycle_touch_rot(void);
@@ -887,6 +891,8 @@ byte ani_brightness_set_pct(int pct);
 byte ani_haptics_available(void);
 byte ani_audio_available(void);
 void ani_audio_play(const char * spec);
+void ani_audio_preview_pack(const char * pack_id);
+byte ani_sound_pack_exists(const char * pack_id);
 byte ani_net_probe(byte try_bringup, char * iface_out, size_t iface_sz);
 const char * ani_net_last_iface(void);
 const char * ani_net_last_detail(void);

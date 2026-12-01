@@ -20,6 +20,7 @@
 static byte g_cfg_loaded   = 0;
 static byte g_haptics_on   = 1;
 static byte g_sound_on     = 1;
+static char g_sound_pack[64] = "ani";
 static int  g_touch_rot    = 0;   /* 0, 90, 180, 270 */
 
 /* Backlight sysfs cache */
@@ -54,6 +55,7 @@ static const char * ani_conf_write_path(void) {
 
 byte ani_settings_get_haptics(void)  { return g_haptics_on; }
 byte ani_settings_get_sound(void)    { return g_sound_on; }
+const char * ani_settings_get_sound_pack(void) { return g_sound_pack; }
 int  ani_settings_get_touch_rot(void){ return g_touch_rot; }
 
 void ani_settings_set_haptics(byte on) {
@@ -63,6 +65,21 @@ void ani_settings_set_haptics(byte on) {
 
 void ani_settings_set_sound(byte on) {
   g_sound_on = on ? 1 : 0;
+  ani_settings_save();
+}
+
+void ani_settings_set_sound_pack_nosave(const char * pack) {
+  if (!pack || !pack[0]) return;
+  if (strcmp(pack, "silent") == 0) {
+    g_sound_on = 0;
+    return;
+  }
+  snprintf(g_sound_pack, sizeof(g_sound_pack), "%s", pack);
+  g_sound_on = 1;
+}
+
+void ani_settings_set_sound_pack(const char * pack) {
+  ani_settings_set_sound_pack_nosave(pack);
   ani_settings_save();
 }
 
@@ -134,6 +151,8 @@ void ani_settings_load(void) {
       g_haptics_on = (v[0] != '0') ? 1 : 0;
     } else if (strcmp(k, "sound") == 0) {
       g_sound_on = (v[0] != '0') ? 1 : 0;
+    } else if (strcmp(k, "sound_pack") == 0 && v[0] != '\0') {
+      snprintf(g_sound_pack, sizeof(g_sound_pack), "%s", v);
     } else if (strcmp(k, "touch_rot") == 0) {
       int r = atoi(v);
       if (r == 0 || r == 90 || r == 180 || r == 270) g_touch_rot = r;
@@ -182,6 +201,7 @@ void ani_settings_save(void) {
   fprintf(fp, "transition=%s\n", cur_trans  ? cur_trans  : "fade");
   fprintf(fp, "haptics=%d\n",    (int) g_haptics_on);
   fprintf(fp, "sound=%d\n",      (int) g_sound_on);
+  fprintf(fp, "sound_pack=%s\n", g_sound_pack[0] ? g_sound_pack : "ani");
   fprintf(fp, "touch_rot=%d\n",  g_touch_rot);
   fclose(fp);
   chmod(path, 0644);

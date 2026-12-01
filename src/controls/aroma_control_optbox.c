@@ -583,6 +583,7 @@ dword acopt_oninput(void * x, int action, ATEV * atev) {
               ctl->ondraw(ctl);
               aw_draw(ctl->win);
               vibrate(30);
+              ani_audio_play("select");
               break;
             }
           }

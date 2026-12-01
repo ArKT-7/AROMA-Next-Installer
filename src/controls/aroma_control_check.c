@@ -49,6 +49,7 @@ dword accb_oninput(void * x, int action, ATEV * atev) {
         
         if (aw_touchoncontrol(ctl, atev->x, atev->y)) {
           d->checked = !d->checked;
+          ani_audio_play(d->checked ? "select" : "deselect");
         }
         
         msg = aw_msg(0, 1, 0, 0);

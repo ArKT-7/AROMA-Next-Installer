@@ -489,6 +489,7 @@ dword acmenu_oninput(void * x, int action, ATEV * atev) {
               ctl->ondraw(ctl);
               aw_draw(ctl->win);
               vibrate(30);
+              ani_audio_play("tap");
               retmsgx = d->touchmsg;
               msg = aw_msg(retmsgx, 1, 0, 0);
               break;

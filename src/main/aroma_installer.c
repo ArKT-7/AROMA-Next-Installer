@@ -343,6 +343,7 @@ static void * aroma_install_package(void * cookie) {
   //-- Reopen Zip
   // LOGS("Installer: Reopen ZIP\n");
   az_init(getArgv(1));
+  ani_audio_play(exit_rc == 0 ? "done" : "warn");
   // LOGS("Installer: Post Finish message\n");
   aw_post(aw_msg(15, 0, 0, 0));
   return NULL;

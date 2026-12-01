@@ -193,7 +193,7 @@ viewbox(
     "• <b>Profile Tag (inputbox):</b> " + prop("profile.prop", "profile_tag") + "\n" +
     "• <b>ZRAM Slider Value:</b> " + prop("tuning.prop", "zram_mb") + " MB\n" +
     "• <b>Theme / Accent:</b> " + ini_get("theme") + " / " + ini_get("accent") + "\n" +
-    "• <b>Network / USB-C LAN:</b> " + getvar("demo_net") + " (" + ini_get("net_iface") + ")\n\n" +
+    "• <b>Sound Pack:</b> " + ini_get("sound_pack") + "  •  <b>Network:</b> " + getvar("demo_net") + " (" + ini_get("net_iface") + ")\n\n" +
     "Press <b>Run Demo Install</b> to test the progress bar and live log view.",
     "@install"
 );

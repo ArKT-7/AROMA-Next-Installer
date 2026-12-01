@@ -1288,6 +1288,10 @@ void aw_textdialog(AWINDOWP parent, char * titlev, char * text, char * ok_text) 
   aw_unmaskparent(parent, tmpc, maskc, winX - 1, winY - 1, winW + 2, winH + 2);
 }
 void aw_alert(AWINDOWP parent, char * titlev, char * textv, char * img, char * ok_text) {
+  if (img) {
+    if (strstr(img, "alert") != NULL) ani_audio_play("warn");
+    else if (strstr(img, "confirm") != NULL) ani_audio_play("ok");
+  }
   CANVAS * tmpc = aw_muteparent(parent);
   //-- Set Mask
   on_dialog_window = 1;
@@ -2502,6 +2506,62 @@ static byte aw_transition_dialog(AWINDOWP parent) {
   return aw_live_picker_loop(parent, "Transitions (Live)", titles, descs, cnt, active_idx, 48, aw_apply_transition_cb, (void *) ids);
 }
 
+static const char * aw_sound_pack_display_name(void) {
+  if (!ani_settings_get_sound()) return "Silent (Off)";
+  const char * id = ani_settings_get_sound_pack();
+  if (!id || strcmp(id, "ani") == 0)    return "AROMA-Next";
+  if (strcmp(id, "google") == 0)        return "Google Pixel";
+  if (strcmp(id, "miui") == 0)          return "MIUI Nature";
+  if (strcmp(id, "razer") == 0)         return "Razer Gaming";
+  if (strcmp(id, "retro") == 0)         return "Console Retro";
+  return id;
+}
+
+static void aw_apply_sound_pack_cb(int pick, void * ctx) {
+  const char ** ids = (const char **) ctx;
+  ani_settings_set_sound_pack(ids[pick]);
+  if (strcmp(ids[pick], "silent") != 0) {
+    ani_audio_preview_pack(ids[pick]);
+  }
+}
+
+static byte aw_sound_pack_dialog(AWINDOWP parent) {
+  static const struct {
+    const char * id;
+    const char * title;
+    const char * desc;
+  } packs[] = {
+    { "ani",    "AROMA-Next Signature", "Original glass-marimba & warm Material You tones" },
+    { "google", "Google Pixel",         "Crisp Material You Pixel system UI sounds" },
+    { "miui",   "MIUI Nature",          "Organic water-drop & marimba MIUI UI sounds" },
+    { "razer",  "Razer Gaming",         "Sleek metallic & tactile Razer Phone UI sounds" },
+    { "retro",  "Console Retro",        "Cozy handheld & console menu chimes" },
+    { "silent", "Silent (Off)",         "Mute all UI sounds" }
+  };
+
+  const char * avail_ids[8];
+  const char * avail_titles[8];
+  const char * avail_descs[8];
+  int cnt = 0;
+  int active_idx = 0;
+  const char * cur = ani_settings_get_sound() ? ani_settings_get_sound_pack() : "silent";
+  int i;
+  for (i = 0; i < (int)(sizeof(packs) / sizeof(packs[0])); i++) {
+    if (strcmp(packs[i].id, "ani") != 0 && strcmp(packs[i].id, "silent") != 0 &&
+        !ani_sound_pack_exists(packs[i].id)) {
+      continue;
+    }
+    if (cur && strcmp(cur, packs[i].id) == 0) {
+      active_idx = cnt;
+    }
+    avail_ids[cnt]    = packs[i].id;
+    avail_titles[cnt] = packs[i].title;
+    avail_descs[cnt]  = packs[i].desc;
+    cnt++;
+  }
+  return aw_live_picker_loop(parent, "Sound Pack (Tap to Preview)", avail_titles, avail_descs, cnt, active_idx, 52, aw_apply_sound_pack_cb, (void *) avail_ids);
+}
+
 static void aw_draw_bottom_sheet_bg(CANVAS * cv, int winX, int winY, int winW, int winH) {
   if (aui_is_m3()) {
     int r = agdp() * 10;
@@ -2697,7 +2757,7 @@ static byte aw_themes_submenu(AWINDOWP parent) {
     snprintf(lbl_tr,     sizeof(lbl_tr),     "Transition: %s",     aw_transition_display_name(aui_get_user_transition()));
     snprintf(lbl_bl,     sizeof(lbl_bl),     "Brightness: %d%%",   ani_brightness_get_pct());
     snprintf(lbl_hap,    sizeof(lbl_hap),    "Haptics: %s",        ani_settings_get_haptics() ? "ON" : "OFF");
-    snprintf(lbl_snd,    sizeof(lbl_snd),    "UI Sounds: %s",      ani_settings_get_sound() ? "ON" : "OFF");
+    snprintf(lbl_snd,    sizeof(lbl_snd),    "Sound Pack: %s",     aw_sound_pack_display_name());
     snprintf(lbl_rot,    sizeof(lbl_rot),    "Touch Rotation: %d deg", ani_settings_get_touch_rot());
 
     AWINDOWP hWin = aw(&alertbg);
@@ -2762,9 +2822,7 @@ static byte aw_themes_submenu(AWINDOWP parent) {
       if (next) vibrate(15);
     }
     else if (pick == 7) {
-      byte next = ani_settings_get_sound() ? 0 : 1;
-      ani_settings_set_sound(next);
-      if (next) ani_audio_play("ok");
+      aw_sound_pack_dialog(parent);
     }
     else if (pick == 8) {
       ani_settings_cycle_touch_rot();
