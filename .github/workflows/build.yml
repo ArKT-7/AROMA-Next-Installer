@@ -94,6 +94,7 @@ jobs:
         env:
           DISPATCH_TOKEN: ${{ secrets.DISPATCH_TOKEN }}
           OWNER: ${{ github.repository_owner }}
+          SELF_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           if [ -z "$DISPATCH_TOKEN" ]; then
@@ -105,6 +106,7 @@ jobs:
 
           token = os.environ["DISPATCH_TOKEN"]
           owner = os.environ["OWNER"]
+          self_repo = os.environ["SELF_REPO"]
           tag = os.environ["RELEASE_TAG"]
           headers = {
               "Authorization": f"Bearer {token}",
@@ -119,6 +121,8 @@ jobs:
               if r.get("archived"):
                   continue
               full = r["full_name"]
+              if full == self_repo:
+                  continue
               br = r["default_branch"]
               try:
                   wreq = urllib.request.Request(f"https://api.github.com/repos/{full}/contents/.github/workflows?ref={br}", headers=headers)
@@ -135,7 +139,7 @@ jobs:
                       txt = urllib.request.urlopen(wf["download_url"], timeout=15).read().decode("utf-8", "replace")
                   except Exception:
                       continue
-                  if "aroma-next-action" in txt and "workflow_dispatch" in txt:
+                  if "aroma-next-action@" in txt and "workflow_dispatch" in txt:
                       payload = json.dumps({"ref": br}).encode()
                       dreq = urllib.request.Request(
                           f"https://api.github.com/repos/{full}/actions/workflows/{name}/dispatches",
