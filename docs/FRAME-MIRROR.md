@@ -37,6 +37,12 @@ struct aroma_mirror_header {     // 24 bytes, little endian
 uint8 pixels[height * stride];   // RGBA8888
 ```
 
+The installer zeroes the header when it closes the mirror (normal exit or
+error). A zeroed header means "no live frame": readers must stop using the
+file and fall back to their own screen. The last published frames are the
+installer's exit fade, so treating them as live leaves a reader stuck on a
+black frame.
+
 Readers must:
 
 1. read the header, bail out if `magic`/`version` are wrong or `seq` is odd
