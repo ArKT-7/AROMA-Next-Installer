@@ -295,7 +295,23 @@ slider(
 - **Touch GUI (`BOOTMODE=0`):** Renders an elevated card with live value readout, draggable accent-filled track, tactile thumb knob, and `[- step]` / `[+ step]` fine-tune buttons. Restores the saved value automatically if the user presses Back.
 - **VolKey behavior (`BOOTMODE=1`):** Renders an ASCII progress bar `[########--------] 4096 MB` with `[VOL+] +Step | [VOL-] Confirm | [Hold VOL-] Back`.
 
-#### 7. Built-in Mode Detection, Live Accents, Dialogs & Flow Control
+#### 7. `inputbox` (Native Touch QWERTY + Symbol Keyboard Prompt) *(New in RC6)*
+```edify
+inputbox(
+    "APatch SuperKey",
+    "8-63 alphanumeric chars (A-Z, a-z, 0-9), must contain letters & digits:",
+    "@personalize",
+    "apatch_key.prop",  # Output .prop file inside $AROMA_TMP (preserves other keys!)
+    "superkey",         # Key name written to apatch_key.prop
+    "",                 # Optional default/initial value (6th argument)
+    "63"                # Optional max character length, 1..511 (7th argument)
+);
+```
+- **Output (`apatch_key.prop`):** Writes `superkey=<entered_text>` (preserving other keys in the same `.prop` file) and returns the entered string directly.
+- **Touch GUI (`BOOTMODE=0`):** Opens ANF's full on-screen QWERTY / uppercase / numbers+symbols keyboard directly inside the wizard flow on a themed backdrop, with Back/Cancel wizard navigation and previous-value restore on Back/Retry.
+- **VolKey behavior (`BOOTMODE=1`):** Non-blocking — reads `<propfile>:<key>` from `--preset` / `AROMA_PRESET` if provided, otherwise writes and returns the default value cleanly.
+
+#### 8. Built-in Mode Detection, Live Accents, Dialogs & Flow Control
 - `is_volkey()` → returns `"1"` in `BOOTMODE=1` Volume Key mode, `"0"` in Touch GUI mode! (No external shell probe needed!)
 - `ini_get("volkey")` / `ini_get("theme")` / `ini_get("accent")` / `ini_get("slot")` (`"_a"`, `"_b"`, or `""`)
 - `accent("blue")` / `accent("emerald")` / `accent("violet")` / `accent("crimson")` / `accent("amber")` / `accent("cyan")` / `accent("mono")` / `accent("#FF6D00")` → sets a live Material You accent color (overridable anytime by the user via the 3-dot menu!)

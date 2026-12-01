@@ -1152,6 +1152,34 @@ void avk_slider(int argc, char ** args, const char * prop_path, byte can_back, b
   aui_set_prop_key(prop_path, key, vbuf);
 }
 
+void avk_inputbox(int argc, char ** args, const char * prop_path, char * out_val, size_t out_sz) {
+  avk_print_header(args[0], args[1]);
+  const char * key = args[4];
+  const char * def = (argc >= 6 && args[5]) ? args[5] : "";
+  int max_len = (argc >= 7 && args[6]) ? atoi(args[6]) : 511;
+  if (max_len <= 0 || max_len > 511) max_len = 511;
+
+  char val[512];
+  snprintf(val, sizeof(val), "%s", def);
+
+  if (avk_has_preset()) {
+    char * pv = avk_preset_lookup(args[3], key);
+    if (pv) {
+      snprintf(val, sizeof(val), "%s", pv);
+      free(pv);
+    }
+  }
+  if ((int) strlen(val) > max_len) {
+    val[max_len] = '\0';
+  }
+
+  aui_set_prop_key(prop_path, key, val);
+  avk_printf("  [INPUT] %s=%s (headless VolKey mode: uses preset/default)", key, val[0] ? "<set>" : "<empty>");
+  if (out_val && out_sz > 0) {
+    snprintf(out_val, out_sz, "%s", val);
+  }
+}
+
 int avk_run_install(const char * title, const char * desc) {
   avk_print_header(title, desc);
 

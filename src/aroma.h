@@ -139,6 +139,7 @@ void avk_selectbox(int argc, char ** args, const char * prop_path, byte can_back
 void avk_checkbox(int argc, char ** args, const char * prop_path, byte can_back, byte * out_back);
 void avk_form(int argc, char ** args, const char * prop_path, byte can_back, byte * out_back);
 void avk_slider(int argc, char ** args, const char * prop_path, byte can_back, byte * out_back);
+void avk_inputbox(int argc, char ** args, const char * prop_path, char * out_val, size_t out_sz);
 int  avk_run_install(const char * title, const char * desc);
 
 
@@ -871,6 +872,8 @@ void aui_set_prop_key(const char * path, const char * key, const char * val);
 void aui_sync_theme_and_font(void);
 byte afm_is_active(void);
 byte afm_run(AWINDOWP parent, const char * start_path);
+byte afm_input_dialog_ex(AWINDOWP parent, const char * title, const char * desc,
+                         const char * initial, char * out_buf, size_t out_sz, int max_len);
 byte aw_showmenu(AWINDOWP parent);
 
 //

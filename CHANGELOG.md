@@ -4,6 +4,17 @@ All notable changes in **AROMA-Next-Installer** are documented per release below
 
 ---
 
+## [V26.11-RC6] — 2026-12-01
+
+### Added
+- **Native `inputbox(...)` Edify Touch Keyboard Control (`src/main/aroma_ui.c`, `src/main/aroma_filemanager.c`, `src/main/aroma_volkey.c`, `src/aroma.h`):**
+  - Exposed ANF's on-screen QWERTY + uppercase + numbers/symbols touch keyboard directly to `aroma-config` via `inputbox(title, desc, ico, propfile, key [, default [, max_len]])`.
+  - Supports wrapped description hints, character-length caps (`max_len`, up to 511), `.prop` key updates via `aui_set_prop_key()`, previous-value restoration on Back/Retry, and clean wizard Back navigation on Cancel.
+  - Non-blocking `BOOTMODE=1` Volume Key mode handler (`avk_inputbox`) supporting `--preset` / `AROMA_PRESET` and default fallback without stalling headless installs.
+  - Documented `inputbox(...)` in [`WIKI.md`](WIKI.md).
+
+---
+
 ## [V26.11-RC5] — 2026-11-27
 
 ### 🚀 Biggest Highlights from RC4 → RC5

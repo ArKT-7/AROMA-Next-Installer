@@ -4719,6 +4719,81 @@ Value * AROMA_SLIDER(const char * name, State * state, int argc, Expr * argv[]) 
 }
 
 //*
+//* inputbox(title, desc, ico, propfile, key [, default [, max_len]])
+//* Native Touch QWERTY + Symbol Keyboard prompt (shares ANF's afm_input_dialog_ex).
+//* - Touch GUI (BOOTMODE=0): Opens full-screen modal keyboard on themed backdrop,
+//*   writes <key>=<value> into $AROMA_TMP/<propfile>, and returns the entered string.
+//*   Pressing Back/Cancel navigates back cleanly if possible (else returns "").
+//* - VolKey Mode (BOOTMODE=1): Never blocks on touch; applies AROMA_PRESET or default_val.
+//*
+Value * AROMA_INPUTBOX(const char * name, State * state, int argc, Expr * argv[]) {
+  _INITBACK();
+
+  if (argc < 5 || argc > 7) {
+    return ErrorAbort(state, "%s() expects 5 to 7 args (title,desc,ico,propfile,key[,default[,max_len]]), got %d", name, argc);
+  }
+
+  ag_setbusy();
+  _INITARGS();
+  char path[256];
+  char title[128];
+  char desc[512];
+  char ico[128];
+  char key[64];
+  char initial[512];
+  snprintf(title,   sizeof(title),   "%s", args[0]);
+  snprintf(desc,    sizeof(desc),    "%s", args[1]);
+  snprintf(ico,     sizeof(ico),     "%s", args[2]);
+  snprintf(path,    sizeof(path),    "%s/%s", AROMA_TMP, args[3]);
+  snprintf(key,     sizeof(key),     "%s", args[4]);
+  snprintf(initial, sizeof(initial), "%s", (argc >= 6 && args[5]) ? args[5] : "");
+  int max_len = (argc >= 7 && args[6]) ? atoi(args[6]) : 255;
+  if (max_len <= 0 || max_len > 511) max_len = 255;
+
+  if (a_volkey_mode()) {
+    char vk_val[512];
+    avk_inputbox(argc, args, path, vk_val, sizeof(vk_val));
+    _FREEARGS();
+    _FINISHBACK();
+    return StringValue(strdup(vk_val));
+  }
+
+  /* Restore previously saved value on Back / retry if non-empty */
+  char * saved = aui_parseprop(path, key);
+  if (saved != NULL) {
+    if (saved[0] != '\0') {
+      snprintf(initial, sizeof(initial), "%s", saved);
+    }
+    free(saved);
+  }
+
+  /* Render clean themed wizard backdrop behind the modal Touch Keyboard */
+  aui_setbg(title);
+  ag_draw(NULL, &aui_win_bg, 0, 0);
+  ag_sync();
+  _FREEARGS();
+
+  char out_buf[512];
+  memset(out_buf, 0, sizeof(out_buf));
+  byte ok = afm_input_dialog_ex(NULL, title, desc, initial, out_buf, sizeof(out_buf), max_len);
+
+  if (!ok) {
+    if ((aparse_backpos > 0) && (aparse_backpos > aparse_installpos)) {
+      aparse_startpos = aparse_backpos;
+      aparse_backpos  = 0;
+      aparse_isback   = 1;
+      return NULL;
+    }
+    _FINISHBACK();
+    return StringValue(strdup(""));
+  }
+
+  aui_set_prop_key(path, key, out_buf);
+  _FINISHBACK();
+  return StringValue(strdup(out_buf));
+}
+
+//*
 //* live_appearance(mode, title, desc, ico)
 //* mode: "theme" | "accent" | "font" | "transition"
 //* Full wizard screen where tapping ANY item previews & applies it LIVE without leaving the screen!
@@ -5057,6 +5132,7 @@ void RegisterAroma() {
   RegisterFunction("agreebox",      AROMA_TEXTBOX);       //-- AGREEBOX
   RegisterFunction("menubox",       AROMA_MENUBOX);       //-- MENUBOX
   RegisterFunction("slider",        AROMA_SLIDER);        //-- INTERACTIVE SLIDER CONTROL
+  RegisterFunction("inputbox",      AROMA_INPUTBOX);      //-- NATIVE TOUCH KEYBOARD INPUT PROMPT
   RegisterFunction("live_appearance", AROMA_LIVE_APPEARANCE); //-- STAY-OPEN LIVE THEME/ACCENT/FONT/TRANSITION PICKER
   //-- INSTALL UI
   RegisterFunction("install",       AROMA_INSTALL);       //-- START INSTALLATION PROCCESS

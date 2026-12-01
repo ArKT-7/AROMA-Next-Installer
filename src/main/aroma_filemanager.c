@@ -566,10 +566,11 @@ static void afm_utf8_pop_char(char * buf) {
   buf[pos] = '\0';
 }
 
-/* Full touch QWERTY + symbol keyboard dialog.
- * Returns 1 if user pressed OK (out_buf updated), 0 if Cancelled. */
-static byte afm_input_dialog(AWINDOWP parent, const char * title,
-                             const char * initial, char * out_buf, size_t out_sz) {
+/* Full touch QWERTY + symbol keyboard dialog (shared by ANF and Edify inputbox()).
+ * Optional desc renders a wrapped subtitle above the input field; max_len caps characters (<= 511).
+ * Returns 1 if user pressed OK (out_buf updated), 0 if Cancelled / Back. */
+byte afm_input_dialog_ex(AWINDOWP parent, const char * title, const char * desc,
+                         const char * initial, char * out_buf, size_t out_sz, int max_len) {
   static const char * rows_lower[3][10] = {
     { "q","w","e","r","t","y","u","i","o","p" },
     { "a","s","d","f","g","h","j","k","l","-" },
@@ -586,8 +587,15 @@ static byte afm_input_dialog(AWINDOWP parent, const char * title,
     { "+","=","[","]","\"","'","~",";","?","\\" }
   };
 
+  if (max_len <= 0 || max_len > 511) {
+    max_len = 511;
+  }
+
   char text[512];
   snprintf(text, sizeof(text), "%s", (initial != NULL) ? initial : "");
+  if ((int) strlen(text) > max_len) {
+    text[max_len] = '\0';
+  }
 
   byte mode = 0; /* 0 = lower, 1 = upper, 2 = symbols */
   byte result = 0;
@@ -595,23 +603,31 @@ static byte afm_input_dialog(AWINDOWP parent, const char * title,
 
   int pad   = agdp() * 3;
   int winW  = agw() - (pad * 2);
+  int inW   = winW - (pad * 2);
   int titH  = ag_fontheight(1) + (pad * 2);
+  int descH = 0;
+  if (desc != NULL && desc[0] != '\0') {
+    descH = ag_txtheight(inW, (char *) desc, 0) + pad;
+    int maxDescH = ag_fontheight(0) * 4 + pad;
+    if (descH > maxDescH) descH = maxDescH;
+  }
   int boxH  = ag_fontheight(0) * 2 + (pad * 2);
   int keyH  = agdp() * 18;
   int kpad  = agdp();
   if (kpad < 2) kpad = 2;
   int btnH  = agdp() * 19;
-  int winH  = titH + boxH + (keyH * 4) + btnH + (kpad * 5) + (pad * 4);
+  int winH  = titH + descH + boxH + (keyH * 4) + btnH + (kpad * 5) + (pad * 4);
   if (winH > agh() - (pad * 2)) {
     keyH = agdp() * 14;
     btnH = agdp() * 16;
-    winH = titH + boxH + (keyH * 4) + btnH + (kpad * 5) + (pad * 4);
+    winH = titH + descH + boxH + (keyH * 4) + btnH + (kpad * 5) + (pad * 4);
   }
   int winX  = pad;
   int winY  = (agh() - winH) / 2;
+  if (winY < pad) winY = pad;
   int inX   = winX + pad;
-  int inW   = winW - (pad * 2);
-  int boxY  = winY + titH + pad;
+  int descY = winY + titH + pad;
+  int boxY  = descY + descH;
   int kbY   = boxY + boxH + pad;
   int keyW  = (inW - (kpad * 9)) / 10;
 
@@ -621,6 +637,10 @@ static byte afm_input_dialog(AWINDOWP parent, const char * title,
     ag_draw(&bg, agc(), 0, 0);
     ag_rectopa(&bg, 0, 0, agw(), agh(), 0x0000, 185);
     afm_draw_modal_chrome(&bg, winX, winY, winW, winH, titH, title);
+
+    if (descH > 0 && desc != NULL && desc[0] != '\0') {
+      ag_text(&bg, inW, inX, descY, (char *) desc, acfg()->dialogfg, 0);
+    }
 
     /* Input preview box */
     ag_roundgrad(&bg, inX - 1, boxY - 1, inW + 2, boxH + 2,
@@ -689,7 +709,8 @@ static byte afm_input_dialog(AWINDOWP parent, const char * title,
                         (mode == 1) ? rows_upper[idx / 10][idx % 10] :
                                       rows_sym[idx / 10][idx % 10];
       size_t curlen = strlen(text);
-      if (curlen + strlen(ch) + 1 < sizeof(text)) {
+      size_t addlen = strlen(ch);
+      if (curlen + addlen <= (size_t) max_len && curlen + addlen + 1 < sizeof(text)) {
         strcat(text, ch);
       }
     }
@@ -701,7 +722,7 @@ static byte afm_input_dialog(AWINDOWP parent, const char * title,
     }
     else if (m == 62) {
       size_t curlen = strlen(text);
-      if (curlen + 2 < sizeof(text)) {
+      if (curlen + 1 <= (size_t) max_len && curlen + 2 < sizeof(text)) {
         text[curlen] = ' ';
         text[curlen + 1] = '\0';
       }
@@ -731,6 +752,11 @@ static byte afm_input_dialog(AWINDOWP parent, const char * title,
     aw_draw(parent);
   }
   return result;
+}
+
+static byte afm_input_dialog(AWINDOWP parent, const char * title,
+                             const char * initial, char * out_buf, size_t out_sz) {
+  return afm_input_dialog_ex(parent, title, NULL, initial, out_buf, out_sz, 511);
 }
 
 /************************[ TEXT VIEWER & LINE EDITOR ]*************************/
