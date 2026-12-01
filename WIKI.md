@@ -1,9 +1,9 @@
 # AROMA-Next-Installer (`ANI`) & Filemanager (`ANF`) — Wiki & Developer Guide
 
-Welcome to the complete technical reference and developer manual for **[AROMA-Next-Installer (`ANI`)](https://github.com/Miustone/AROMA-Next-Installer)** — the modern 64-bit (`arm64-v8a` + `armeabi-v7a`) Material 3 You Touch-GUI Installer, Native `BOOTMODE=1` Volume Key Engine, and Integrated **AROMA-Next-Filemanager (`ANF`)** & Recovery Toolkit for Android 10–16+.
+Welcome to the complete technical reference and developer manual for **[AROMA-Next-Installer (`ANI`)](https://github.com/Miustone/AROMA-Next-Installer)** — the modern 64-bit (`arm64-v8a` + `armeabi-v7a`) Material 3 You Touch-GUI Installer, Native `BOOTMODE=1` Volume Key Engine, and Integrated **AROMA-Next-Filemanager (`ANF`)** & Recovery Rescue Toolkit for **Android 10–17+**.
 
 > **Abbreviations:** **`ANI`** = **AROMA-Next-Installer** | **`ANF`** = **AROMA-Next-Filemanager**.
-> **Companion Repositories:** **[AROMA-Next-AnyKernel3](https://github.com/Miustone/AROMA-Next-AnyKernel3)** (Custom Kernel Template) • **[aroma-next-action](https://github.com/Miustone/aroma-next-action)** (Reusable GitHub Action CI Packager).
+> **Companion Repositories:** **[AROMA-Next-AnyKernel3](https://github.com/Miustone/AROMA-Next-AnyKernel3)** (Custom Kernel Template) • **[aroma-next-action](https://github.com/Miustone/aroma-next-action)** (Reusable GitHub Action CI Packager) • **[docs/FRAME-MIRROR.md](docs/FRAME-MIRROR.md)** (Host-Side Frame Mirror Spec).
 
 ---
 
@@ -27,12 +27,13 @@ Welcome to the complete technical reference and developer manual for **[AROMA-Ne
 
 **AROMA-Next-Installer** revives Ahmad Amarullah's classic AROMA Installer for modern Android devices while solving every architectural barrier introduced since Android 10:
 
-- **Pure Static Native Binaries (`arm64-v8a` + `armeabi-v7a`):** Zero shared-library dependencies (`libdrm.so`, `libc++`, etc. are not required). Built with Android NDK r27c or `zig cc` (`aarch64-linux-musl` / `arm-linux-musleabihf`).
-- **Dual Display Engine (`DRM/KMS` + `fbdev`):** Pure kernel ioctl Atomic KMS ping-pong double buffering with ARM NEON RGB565→RGBA blitting, Exynos/Google Tensor (`RGBA8888`) support, Qualcomm `msm_drm` Dual-LM Source-Split (AERA Recovery), legacy `SETCRTC`/`DIRTYFB`, and classic `fbdev` fallback.
-- **High-Hz OLED Touch & Input:** Scans `/dev/input/event0..63`, handles Linux Multitouch Protocol Type-B (`ABS_MT_SLOT`), suppresses stray clicks during `Vol-Down + Power` screenshots, and protects ancestor recovery processes with async-signal-safe `SIGCONT` crash guards.
+- **Pure Static Native Binaries (`arm64-v8a` + `armeabi-v7a`):** Zero shared-library dependencies (`libdrm.so`, `libasound.so`, `libc++`, etc. are not required). Built with Android NDK r27c or `zig cc` (`aarch64-linux-musl` / `arm-linux-musleabihf`), vendoring **`zlib 1.4`**, **`libpng 1.6.59`** (ARM NEON), **`FreeType 2.15.0`**, and RFC 3629 **`minutf8`**.
+- **Dual Display Engine (`DRM/KMS` + `fbdev`) & Auto-Watchdog:** Pure kernel ioctl Atomic KMS ping-pong double buffering (`src/libs/graph_drm.c`) with ARM NEON RGB565→RGBA blitting, Exynos/Google Tensor (`RGBA8888`) support, Qualcomm `msm_drm` Dual-LM Source-Split (AERA Recovery), legacy `SETCRTC`/`DIRTYFB`, classic `fbdev` fallback, opt-in host-side Frame Mirror export ([`docs/FRAME-MIRROR.md`](docs/FRAME-MIRROR.md)), and an **1800 ms First-Commit Auto-Watchdog** (logs to `/tmp/ani-drm.log` and calls `_exit(77)` on broken vendor DRM drivers so `update-binary` switches automatically to `--volkey`).
+- **High-Hz OLED Touch, 3-Tier Haptics, Audio & USB-C LAN:** Scans `/dev/input/event0..63`, handles Linux Multitouch Protocol Type-B (`ABS_MT_SLOT`) via a 256-entry mutex FIFO queue, supports hardware **Touch Rotation Override** (`Vol+` + `Vol-` 3s hold), **3-Tier Haptics** (`evdev EV_FF` → `leds/vibrator` → `timed_output`), zero-dep **ALSA PCM UI audio** (`src/libs/aroma_audio.c`), **USB-C LAN / Ethernet DHCP bringup** (`src/main/aroma_net.c`), persistent **`.aroma-next.conf`** preferences (`src/main/aroma_settings.c`), and async-signal-safe `SIGCONT` crash guards.
+- **Automatic Structured Install Logging (`src/main/aroma_log.c`):** Automatically saves timestamped logs to `/sdcard/ANI/<ProjectName>/<ProjectName>_YYYYMMDD_HHMMSS.log` (with `/data/media/0`, `/storage/emulated/0`, `/cache`, `/tmp` fallbacks) in both `BOOTMODE=0` and `BOOTMODE=1`.
 - **Single-Source Dual-Mode Configuration:** Authors write **one** `META-INF/com/google/android/aroma-config`. AROMA-Next automatically renders it as:
   - A **60–120Hz Touch GUI** in Custom Recovery (`BOOTMODE=0`), and
-  - A **Native C Volume Key Selector** inside Magisk, KernelSU, and APatch apps (`BOOTMODE=1`) or on recoveries with locked display (`EXIT 77`).
+  - A **Native C Volume Key Selector** inside Magisk, KernelSU, and APatch apps (`BOOTMODE=1`) or on recoveries with locked/stalled display (`EXIT 77`).
 
 ### ZIP Directory Layout
 
@@ -53,7 +54,7 @@ YourPackage.zip
 │       ├── icons/                    # Built-in UI icons (@welcome, @install, @customize, ...)
 │       ├── langs/                    # Built-in localizations (en, de, ru, cn, es, fr, it, ja, he, id)
 │       ├── splash/                   # HiDPI nostalgia splash frames (a1..a6.png)
-│       ├── themes/                   # 6 bundled themes (blacknwhite, ics, miui, miui4, touchwiz, franzyroy)
+│       ├── themes/                   # 8 bundled themes (amoled default + blacknwhite, ics, miui, miui4, touchwiz, franzyroy, generic)
 │       └── ttf/                      # 7 SIL OFL fonts (Google Sans default) + DroidSansFallback.ttf
 ├── module.prop                       # (For Magisk / KernelSU / APatch modules)
 ├── customize.sh                      # (For Magisk / KernelSU / APatch modules)
@@ -73,8 +74,8 @@ YourPackage.zip
 | :--- | :--- | :--- |
 | **`AROMA-Next-Installer.zip`** | ROM, Kernel & Mod Developers | Clean `ANI` base template with HiDPI splash, **AMOLED Modern** (Monochrome White) + Google Sans default, Hero Welcome card, quick `ANF` entry, and safe sample `updater-script`. |
 | **`AROMA-Next-Magisk-Template.zip`** | Magisk / KernelSU / APatch Authors | Ready-to-use Dual-Mode module template (`BOOTMODE=0` Touch GUI + `BOOTMODE=1` native Volume Key Selector), `aroma-mod-lib.sh`, `aroma-env-check.sh`, and `magisk-installer`. |
-| **`AROMA-Next-Filemanager.zip`** | End Users & Power Users | Standalone **`ANF`** recovery tool booting straight into the 4-tab Filemanager, Root Module Manager, Bootloop-Saver, ZIP Inspector, Quick Reboot & Diagnostics toolkit. |
-| **`AROMA-Next-Demo.zip`** | Testers & Evaluators | Interactive showcase of every `ANI` widget (`slider(...)`, `live_appearance(...)`, checkboxes, forms, menubox), all 8 themes, 8 live accents, 7 fonts, 5 transitions, UTF-8 multilanguage, `ANF`, and simulated install progress. |
+| **`AROMA-Next-Filemanager.zip`** | End Users & Power Users | Standalone **`ANF`** recovery rescue toolkit booting straight into Modules, Storage, System & Tools (Bootloop-Saver, 1-Tap Raw Boot Backup, Highlighted Log Viewer, USB-C LAN Check, ZIP Inspector, Quick Reboot & Diagnostics). |
+| **`AROMA-Next-Demo.zip`** | Testers & Evaluators | Interactive showcase of every `ANI` widget (`slider(...)`, `inputbox(...)`, `summary(...)`, `sound(...)`, `net_status()`, `live_appearance(...)`, checkboxes, forms, menubox), all 8 themes, 8 live accents, 7 fonts, 5 transitions, UTF-8 multilanguage, `ANF`, and simulated install progress. |
 
 ---
 
@@ -146,6 +147,9 @@ aroma_installer-arm64 --volkey --config-only --plain 3 1 <zipfile>
 | `AROMA_PLAIN` | Equivalent to `--plain` when set to `1`. |
 | `AROMA_DONE` | Exported as `1` after configuration completes so `aroma_run_config_if_needed` never prompts twice. |
 | `AROMA_VK_STDIN` | Set to `1` for automated/headless testing via `stdin` (`+`/`u`/`1` = Vol+, `-`/`d`/`2`/`Enter` = Vol-). |
+| `AROMA_PRESET` | Path to a `.anipreset` / `.prop` preset file for unattended `BOOTMODE=1` replay (same as `--preset <file>`). |
+| `AROMA_DRM_WATCHDOG_MS` | Overrides the first-commit DRM/KMS watchdog timeout in milliseconds (default `1800`, range `400..15000`, `0` disables). |
+| `AROMA_MIRROR*` | Opt-in host-side seqlock frame mirror export (`AROMA_MIRROR`, `AROMA_MIRROR_EVENT`, `AROMA_MIRROR_SIZE`, `AROMA_MIRROR_KEEP_PARENT`, `AROMA_MIRROR_LOG`) — see [`docs/FRAME-MIRROR.md`](docs/FRAME-MIRROR.md). |
 
 ---
 
@@ -443,6 +447,7 @@ Modern Android (10–16+) uses **EROFS** (kernel-enforced read-only) or `shared_
 | `aroma_mod_delete <rel_dst> [dir\|file\|auto]` | Creates `.replace` (Magisk) or `mknod c 0 0` whiteout (KernelSU / APatch). | Deletes target directly from the RW partition. |
 | `aroma_mod_patch_file <rel_dst> <sed_expr>` | Copies read-only stock file into `$MODPATH/...` and runs `sed -i`. | Backs up target and runs `sed -i` live. |
 | `aroma_progress <0.0..1.0> <header>` | Sends `set_progress` and `ui_print @Header` to AROMA-Next Touch GUI. | Same. |
+| `aroma_net_check` | Verifies internet reachability (auto-attempts USB-C LAN DHCP bringup in Recovery; prints clear `BOOTMODE=1` instruction if offline). | Same. |
 
 ---
 
@@ -482,7 +487,7 @@ Built directly into the shared AROMA-Next binary (`src/main/aroma_filemanager.c`
 | **`Modules`** | `/data/adb/modules` | Lists all Magisk, KernelSU, and APatch modules with `module.prop` metadata and live status badges (`ACTIVE`, `DISABLED`, `REMOVE PENDING`, `UPDATE PENDING`). One-tap **Enable / Disable** (`disable` flag), **Mark for Removal on Reboot** (`remove` flag), **Delete Module Now**, **Browse Module Files**, **Edit `module.prop`**, and **Edit `system.prop`**. |
 | **`Storage`** | `/sdcard` (`/data/media/0`) | Full file browser with recursive **Copy**, **Cut / Move**, **Paste**, **Delete**, **Rename**, **New Folder**, **New Text File**, **`chmod`** (presets & custom octal), **Properties**, hidden `.dotfiles` toggle, plus built-in **ZIP Inspector & Extractor** (tap any `.zip` → *Inspect ZIP Contents* or *Extract ZIP Here*). |
 | **`System`** | `/` & mountpoints | Quick navigation across `/`, `/system`, `/system_root`, `/vendor`, `/product`, `/system_ext`, `/odm`, `/data`, `/cache`, `/persist`, `/metadata`, `/tmp` with live `/proc/mounts` **`[RW]` / `[RO]`** + filesystem badges, active A/B Slot readout, and a **`Remount Partition RW`** helper. |
-| **`Tools`** | Recovery Utilities | **Bootloop-Saver (1-Tap Disable ALL Modules / Re-Enable ALL Modules)**, **Quick Reboot Menu** (*System, Recovery, Bootloader, Fastbootd*), **Backup `/tmp/recovery.log`**, **Export Hardware Diagnostic Report** (`/sdcard/AROMA-Next-Diagnostics.txt`), hidden files toggle, remount RW, and Go to Path. |
+| **`Tools`** | Recovery Rescue Toolkit | **Bootloop-Saver (1-Tap Disable ALL / Re-Enable ALL Modules)**, **Log Viewer & Exporter** (`/tmp/recovery.log`, live `dmesg`, `/sys/fs/pstore/console-ramoops*` with red/amber ERROR/WARN highlighting + export to `/sdcard/ANI/Logs/`), **Partition / Slot Info Card & 1-Tap Raw Boot Backup** (dumps active-slot `boot`, `init_boot`, `dtbo` to `/sdcard/ANI/Backups/`), **Network / USB-C LAN Status Probe**, **Quick Reboot Menu** (*System, Recovery, Bootloader, Fastbootd*), **Backup `/tmp/recovery.log`**, **Export Hardware Diagnostic Report** (`/sdcard/AROMA-Next-Diagnostics.txt`), hidden files toggle, remount RW, and Go to Path. |
 
 ### Built-In Touch Keyboard & Text Line Editor
 - Full on-screen **QWERTY keyboard** with lowercase, uppercase, numbers/symbols, and UTF-8 backspace.
@@ -494,12 +499,18 @@ Built directly into the shared AROMA-Next binary (`src/main/aroma_filemanager.c`
 
 - **Android-Style Top Status Bar:** Displays live **clock** (left of center punch-hole camera) and **Active A/B Slot + Battery %** (right of camera) above the titlebar across both the installer wizard and Filemanager.
 - **Material 3 You Icons:** All 17 built-in ANI icons (`@welcome`, `@info`, `@install`, `@apps`, `@personalize`, `@customize`, `@update`, `@alert`, `@confirm`, `@agreement`, `@license`, `@default`, and navigation controls) are redesigned as 4x-supersampled Material 3 tonal squircles & rounded strokes.
-- **Streamlined 3-Dot Menu:** **`About` → `Appearance` → `Filemanager` → `Exit` → `Back`**.
-- **1-Tap Instant Live Switching (No Extra "OK" Tap):** Tap **`Appearance`** on any screen to switch live with a single tap:
+- **Streamlined 3-Dot Menu:** **`About` → `Appearance` → `Presets (.anipreset)` → `Filemanager` → `Exit` → `Back`**.
+- **Persistent Settings (`/sdcard/.aroma-next.conf`):** Every change made in `Appearance` (Theme, Accent, Font, Transition, Haptics, UI Sounds, Touch Rotation) is automatically saved to `/sdcard/.aroma-next.conf` (fallbacks `/data/media/0/.aroma-next.conf` → `/data/adb/aroma-next.conf`) and restored on launch across both `ANI` and `ANF`.
+- **1-Tap Instant Live Switching & Hardware Controls (`3-Dot → Appearance`):**
   - **8 Themes:** `AMOLED Modern` *(Pure OLED black + Material You surfaces)*, `Black & White`, `ICS`, `MIUI 4`, `MIUI`, `TouchWiz`, `Franzyroy`, `Generic`.
   - **8 Live Accent Colors:** `Theme Default`, `Pixel Blue`, `Monochrome White`, `Emerald Green`, `Crimson Red`, `Warm Amber`, `Electric Violet`, `Ice Cyan` (plus custom hex via `accent("#RRGGBB");`).
   - **7 SIL OFL Fonts:** `Google Sans` *(Default)*, `Roboto`, `Inter`, `Plus Jakarta Sans`, `Outfit`, `Ubuntu`, `JetBrains Mono` — all backed by `DroidSansFallback.ttf`, FreeType 2.15.0, and RFC 3629 `minutf8`.
   - **5 VSYNC-Locked 60–120Hz Transitions:** `Fade` *(Default)*, `Slide`, `Stack`, `Zoom`, `None`.
+  - **OLED-Safe Screen Brightness Slider (auto-hidden if unsupported):** Controls `/sys/class/backlight/*` (fallback `/sys/class/leds/lcd-backlight`) with an enforced **5% minimum brightness floor**.
+  - **3-Tier Haptics Toggle (auto-hidden if no vibrator driver):** Probes `evdev EV_FF` (`FF_RUMBLE`) → `/sys/class/leds/vibrator` → `/sys/class/timed_output/vibrator/enable` for subtle 10–15 ms tactile feedback.
+  - **Zero-Dependency UI Sounds Toggle (auto-hidden if no `/dev/snd/pcm*p` node):** Pure Linux kernel ALSA PCM ioctls (`<sound/asound.h>`) playing non-blocking synthesized UI micro-sounds or 16-bit PCM `.wav` files.
+  - **Touch Rotation Override (`0° / 90° / 180° / 270°`):** Switchable in `Appearance` **or** by holding **`Vol+` + `Vol-` simultaneously for 3 seconds** (for tablets/ports with rotated touch panels; keeps `Vol-Down + Power` screenshots untouched).
+- **1-Tap Preset Export & Reload (`3-Dot → Presets` & `preset_save` / `preset_load`):** Save current wizard selections into `/sdcard/ANI/<Project>/<name>.anipreset` (automatically excluding secret/internal props such as `apatch_key.prop`) and reload them later in Touch GUI or `BOOTMODE=1 --preset`.
 - **Lossless PNG Screenshots in Recovery:** Press **`Vol-Down + Power`** on any screen! ANI flashes a thread-safe white shutter frame (`ag_refreshlock`), suppresses accidental touches, and encodes a **lossless 24-bit PNG** (~150–350 KB instead of 9 MB BMP) via `libpng 1.6.59` into `/sdcard/Pictures/AROMA-Next/AROMA-Next-NNN.png` (falling back beside the ZIP if `/sdcard` is encrypted).
 
 ### Unattended Preset Mode (`--preset <file>` / `AROMA_PRESET`)
@@ -515,8 +526,12 @@ checkbox_demo.prop:item.1.1=1
 
 ## 10. Building from Source, Packaging & CLI Testing
 
-### Option 1: Cross-Compile Locally with Zig (`zig cc`)
+### Option 1: Cross-Compile Locally with Zig (`zig cc`) & Static Edify Config Linter
 ```sh
+# Validate one or more aroma-config files for balanced parens/quotes/if-endif & registered Edify calls:
+python build.py --check-config path/to/aroma-config
+
+# Cross-compile static arm64 + arm32 binaries and package all 4 ZIPs:
 python build.py --zig /path/to/zig --arch arm64 arm32
 ```
 Outputs static stripped binaries to `out/bin/` and all 4 ZIPs to `dist/`.
@@ -545,8 +560,9 @@ jobs:
         with:
           source_dir: .
           template: magisk          # magisk | anykernel3 | installer | none
-          aroma_version: latest     # or pin e.g. V26.11-RC5
+          aroma_version: latest     # or pin e.g. V26.12-RC1
           architectures: arm64,arm32
+          check_config: 'true'      # Static Edify aroma-config linter (default: true)
           output_zip: dist/MyModule-AROMA.zip
           github_token: ${{ secrets.GITHUB_TOKEN }}
 

@@ -1,10 +1,39 @@
-[CENTER][SIZE=6][B][COLOR=#0099CC]AROMA[/COLOR]-Next-Installer ([COLOR=#0099CC]ANI[/COLOR])[/B][/SIZE]
-[SIZE=3]Classic Touch-GUI Android Installer ([B]ANI[/B]) & Integrated Filemanager ([B]ANF[/B]) — Rebuilt for Modern [B][COLOR=#0099CC]arm64-v8a[/COLOR][/B] & [B][COLOR=#0099CC]armeabi-v7a[/COLOR][/B] Devices, Custom Recoveries, Custom Kernels & [B][COLOR=#00AA55]Magisk / KernelSU / APatch[/COLOR][/B][/SIZE]
-[COLOR=#7F8C8D][I]AMOLED Modern Material 3 You Theme (Monochrome White Default) • 8 Live Accents • 17 Redesigned Icons • Top Status Bar • slider(...) Control • Lossless PNG Screenshots • Integrated ANF[/I][/COLOR][/CENTER]
+[CENTER][SIZE=6][B][COLOR=#0099CC]AROMA[/COLOR]-Next-Installer ([COLOR=#0099CC]ANI[/COLOR]) & Filemanager ([COLOR=#00AA55]ANF[/COLOR])[/B][/SIZE]
+[SIZE=3]The Classic Android Touch Installer — Completely Reborn for [B][COLOR=#0099CC]Android 10–17+[/COLOR][/B], Modern Recoveries & [B][COLOR=#00AA55]Magisk / KernelSU / APatch[/COLOR][/B][/SIZE]
+[COLOR=#7F8C8D][I]Material 3 AMOLED UI • One ZIP for Recovery Touch + Root App Volume Keys • Touch Sliders & Keyboard • Saved Presets • USB-C LAN • Built-In Bootloop-Saver & Boot Backup[/I][/COLOR][/CENTER]
 
 [CENTER][COLOR=#555555]━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[/COLOR][/CENTER]
 
-[SIZE=5][B][COLOR=#0099CC]Screenshots[/COLOR][/B][/SIZE] [COLOR=#7F8C8D](Pixel 7 Pro • OrangeFox R12.0 • AMOLED Modern + Monochrome White Default + Google Sans — Lossless PNGs — Click thumbnails for full QHD+ resolution)[/COLOR]
+[SIZE=5][B][COLOR=#0099CC]What is AROMA-Next?[/COLOR][/B][/SIZE]
+Remember flashing a ROM, kernel, or mod in Recovery and tapping through a clean touch wizard instead of editing config files? That was the original [B]AROMA Installer (2013)[/B] — until modern 64-bit phones and newer recoveries broke it.
+
+[B][COLOR=#0099CC]AROMA-Next-Installer (ANI)[/COLOR][/B] brings that experience back for modern Android smartphones — rebuilt from the ground up with a [B]Material 3 AMOLED[/B] interface, smooth [B]60–120Hz[/B] animations, built-in crash & freeze protection, and the integrated [B][COLOR=#00AA55]AROMA-Next-Filemanager (ANF)[/COLOR][/B] rescue toolkit.
+
+[SIZE=5][B][COLOR=#00AA55]What's New Since the Original 2013 AROMA Installer?[/COLOR][/B][/SIZE]
+[LIST]
+[*][B][COLOR=#0099CC]Works on Modern Android (Android 10–17+, 64-bit & 32-bit):[/COLOR][/B] Smooth 60–120Hz display & OLED touch support on [B]TWRP[/B], [B]OrangeFox[/B], [B]AERA Recovery[/B], and [B]PitchBlack[/B] — plus an automatic [B]Display Watchdog & Crash Guard[/B] so your recovery never freezes on a black screen.
+[*][B][COLOR=#E67E22]One ZIP Works Everywhere (Recovery Touch + Root App Volume Keys):[/COLOR][/B] Flash in Custom Recovery for the full Touch GUI, OR flash inside [B]Magisk, KernelSU, or APatch[/B] and ANI automatically switches to a clean built-in [B]Volume Key Menu[/B] — same options, zero duplicate installers!
+[*][B][COLOR=#9B59B6]Material 3 AMOLED Look & Live Personalization (Saved Automatically!):[/COLOR][/B] Pure OLED Black Material 3 theme + [B]7 classic themes[/B], [B]8 live Accent Colors[/B], [B]7 modern fonts[/B] ([I]Google Sans[/I] default), [B]5 smooth transitions[/B], and a punch-hole-safe [B]Top Status Bar[/B] (Clock + Slot A/B + Battery). Open [B]3-Dot → Appearance[/B] anytime to preview live with 1 tap — your settings are remembered automatically!
+[*][B][COLOR=#0099CC]Brand-New Interactive Controls & Saved Presets:[/COLOR][/B]
+  [LIST]
+  [*][B]Touch Sliders:[/B] Drag or tap [ICODE]-[/ICODE]/[ICODE]+[/ICODE] to tune values like ZRAM or audio gain (also works with Volume Keys).
+  [*][B]Built-In Touch Keyboard & VolKey Text Input:[/B] Type custom values (like APatch SuperKeys or profile names) right inside the installer.
+  [*][B]Pre-Flash Summary Card & 1-Tap Presets:[/B] Review every choice before flashing, save your setup as an [ICODE].anipreset[/ICODE], and reload it in 1 tap on future updates!
+  [/LIST]
+[*][B][COLOR=#00AA55]Built-In Rescue Toolkit (ANF — AROMA-Next-Filemanager):[/COLOR][/B] Open [B]3-Dot → Filemanager[/B] inside [I]any[/I] ANI ZIP (or flash [ICODE]AROMA-Next-Filemanager.zip[/ICODE] standalone):
+  [LIST]
+  [*][B]Root Module Manager & 1-Tap Bootloop-Saver:[/B] Enable/disable/remove individual Magisk, KernelSU & APatch modules, edit [ICODE]module.prop[/ICODE]/[ICODE]system.prop[/ICODE], or [B]Disable ALL Modules in 1 tap[/B] to recover from a bootloop.
+  [*][B]1-Tap Raw Boot Backup & Slot Info:[/B] View active/inactive A/B slot, free space, and dump raw [ICODE]boot[/ICODE], [ICODE]init_boot[/ICODE] & [ICODE]dtbo[/ICODE] backups to [ICODE]/sdcard/ANI/Backups/[/ICODE].
+  [*][B]Color-Highlighted Log Viewer:[/B] Read [ICODE]recovery.log[/ICODE], live kernel [ICODE]dmesg[/ICODE], and crash logs ([ICODE]pstore[/ICODE]) with red/amber error highlighting, or export all logs in 1 tap.
+  [*][B]Full File Manager, ZIP Inspector & Quick Reboot:[/B] Copy/Move/Rename/Chmod/Edit files, inspect or extract [ICODE].zip[/ICODE] archives, test USB-C LAN, or reboot straight to System, Recovery, Bootloader, or Fastbootd.
+  [/LIST]
+[*][B][COLOR=#9B59B6]Hardware & Comfort Upgrades:[/COLOR][/B] OLED-safe [B]Screen Brightness Slider[/B], subtle [B]Haptic Feedback[/B], optional [B]UI Sounds[/B], [B]Touch Rotation Fix[/B] (hold [B]Vol+ & Vol-[/B] for 3 seconds for tablets/ports), crisp [B]Lossless PNG Screenshots[/B] ([B]Vol-Down + Power[/B]), and [B]Automatic Install Logs[/B] saved to [ICODE]/sdcard/ANI/[/ICODE].
+[*][B][COLOR=#E67E22]USB-C LAN Internet Support for Online Modules:[/COLOR][/B] Online modules can use a [B]USB-C Ethernet adapter[/B] directly inside Recovery — and if a recovery doesn't support USB-C LAN, ANI clearly warns you to install in [B]Android App Mode (BOOTMODE=1)[/B] via Magisk / KernelSU / APatch instead.
+[/LIST]
+
+[CENTER][COLOR=#555555]━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[/COLOR][/CENTER]
+
+[SIZE=5][B][COLOR=#0099CC]Screenshots[/COLOR][/B][/SIZE] [COLOR=#7F8C8D](Pixel 7 Pro • OrangeFox R12.0 • AMOLED Modern + Google Sans — Click any thumbnail for full QHD+)[/COLOR]
 
 [SPOILER="Click to view Screenshots (12 Thumbnails — Full QHD+ on Click)"]
 [CENTER]
@@ -16,85 +45,53 @@
 
 [URL=https://raw.githubusercontent.com/Miustone/AROMA-Next-Installer/main/screenshots/09-multilanguage-utf8.png?v=rc5][IMG]https://raw.githubusercontent.com/Miustone/AROMA-Next-Installer/main/screenshots/thumbs/09-multilanguage-utf8.png?v=rc5[/IMG][/URL] [URL=https://raw.githubusercontent.com/Miustone/AROMA-Next-Installer/main/screenshots/11-slider-control.png?v=rc5][IMG]https://raw.githubusercontent.com/Miustone/AROMA-Next-Installer/main/screenshots/thumbs/11-slider-control.png?v=rc5[/IMG][/URL] [URL=https://raw.githubusercontent.com/Miustone/AROMA-Next-Installer/main/screenshots/12-anf-tools.png?v=rc5][IMG]https://raw.githubusercontent.com/Miustone/AROMA-Next-Installer/main/screenshots/thumbs/12-anf-tools.png?v=rc5[/IMG][/URL]
 
-[COLOR=#7F8C8D][SIZE=2]1. Welcome Hero Card & Status Bar • 2. M3 Bottom Sheet (3-Dot) • 3. About (DRM/KMS & Slot) • 4. Live Appearance Hub • 5. Live Themes (8) • 6. Live Accents (8) • 7. Live Fonts (7 OFL) • 8. 60-120Hz Transitions • 9. Demo Hub & M3 Icons • 10. Full UTF-8 & Multilanguage • 11. Interactive slider(...) • 12. ANF Bootloop-Saver & Tools[/SIZE][/COLOR]
+[COLOR=#7F8C8D][SIZE=2]1. Welcome Card & Status Bar • 2. Quick 3-Dot Menu • 3. About & Hardware Info • 4. Live Appearance Hub • 5. 8 Themes • 6. 8 Accent Colors • 7. 7 Fonts • 8. 60-120Hz Transitions • 9. Demo Hub • 10. UTF-8 & Languages • 11. Touch Slider • 12. ANF Rescue Toolkit[/SIZE][/COLOR]
 [/CENTER]
 [/SPOILER]
-
-[CENTER][COLOR=#555555]━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[/COLOR][/CENTER]
-
-[SIZE=5][B][COLOR=#0099CC]What are ANI & ANF?[/COLOR][/B][/SIZE]
-[LIST]
-[*][B][COLOR=#0099CC]ANI[/COLOR] = AROMA-Next-Installer:[/B] The modern [ICODE]arm64-v8a[/ICODE] + [ICODE]armeabi-v7a[/ICODE] revival of Ahmad Amarullah's classic [B]AROMA Installer[/B] (Apache 2.0), rebuilt for Android 10–17+ devices, custom recoveries ([B]TWRP[/B], [B]OrangeFox[/B], [B]AERA Recovery[/B], [B]PitchBlack[/B]), custom kernels ([URL=https://github.com/Miustone/AROMA-Next-AnyKernel3]AROMA-Next-AnyKernel3[/URL]), and safe [B][COLOR=#00AA55]Systemless-First[/COLOR][/B] modding ([B]Magisk[/B], [B]KernelSU[/B], [B]APatch[/B]).
-[*][B][COLOR=#00AA55]ANF[/COLOR] = AROMA-Next-Filemanager:[/B] The built-in 4-tab recovery file manager, root module manager, Bootloop-Saver, ZIP Inspector, Quick Reboot & Diagnostics toolkit — available both via [B]3-Dot → Filemanager[/B] inside every ANI installer AND as a standalone [ICODE]AROMA-Next-Filemanager.zip[/ICODE].
-[/LIST]
-
-[SIZE=4][B][COLOR=#0099CC]Highlights[/COLOR][/B][/SIZE]
-[LIST]
-[*][B][COLOR=#0099CC]60–120Hz+ DRM/KMS Engine & Smooth Transitions:[/COLOR][/B] Pure Linux kernel ioctl [B]Atomic KMS[/B] double-buffered engine (zero [ICODE]libdrm.so[/ICODE] dependency) with direct single-pass ARM NEON backbuffer blitting, Exynos/Tensor & [B]Qualcomm [ICODE]msm_drm[/ICODE] Dual-LM Source-Split (AERA Recovery)[/B] support, plus 5 VSYNC-locked transitions ([B]Fade[/B] Default, [B]Slide[/B], [B]Stack[/B], [B]Zoom[/B], [B]None[/B]).
-[*][B][COLOR=#9B59B6]AMOLED Modern Material 3 You Theme, Live Accents & 17 Redesigned Icons:[/COLOR][/B] Pure OLED black surfaces, unified rounded Material 3 cards across every screen & nav bar, [B]Monochrome White[/B] default highlight + [B]8 Live Accent Colors[/B], 17 supersampled Material 3 icons, and a punch-hole-safe [B]Top Status Bar[/B] (Clock + [ICODE]Slot A/B • Battery[/ICODE]). All 7 classic themes remain 100% preserved!
-[*][B][COLOR=#9B59B6]1-Tap Stay-Open Live Appearance Hub & 7 Modern Fonts:[/COLOR][/B] Open [B]3-Dot → Appearance[/B] at any step to preview [B]Themes[/B], [B]Accent Colors[/B], [B]Fonts[/B] ([I]Google Sans default + Roboto, Inter, Plus Jakarta Sans, Outfit, Ubuntu, JetBrains Mono[/I]), or [B]Transitions[/B] live in-place without closing or losing scroll position.
-[*][B][COLOR=#00AA55]Integrated AROMA-Next-Filemanager (ANF) & Recovery Toolkit:[/COLOR][/B] Built directly into the shared binary ([B]3-Dot Menu → Filemanager[/B] or standalone [ICODE]AROMA-Next-Filemanager.zip[/ICODE]) with 4 inline Material 3 pill tabs ([B]Modules | Storage | System | Tools[/B]):
-  [LIST]
-  [*][B]Modules ([ICODE]/data/adb/modules[/ICODE]) & Bootloop-Saver:[/B] Enable/disable Magisk/KSU/APatch modules individually OR [B]Disable ALL / Re-Enable ALL Modules[/B] in 1 tap, mark for removal, delete, browse files, and edit [ICODE]module.prop[/ICODE] / [ICODE]system.prop[/ICODE].
-  [*][B]Storage, System, ZIP Inspector & Quick Reboot:[/B] Browse [ICODE]/sdcard[/ICODE] & system partitions with [ICODE][RW][/ICODE]/[ICODE][RO][/ICODE] detection, inspect/extract [ICODE].zip[/ICODE] archives, [B]Quick Reboot[/B] (System / Recovery / Bootloader / Fastbootd), backup [ICODE]/tmp/recovery.log[/ICODE], export Hardware Diagnostics, plus built-in [B]Touch QWERTY Keyboard[/B] and [B]Text Line Editor[/B].
-  [/LIST]
-[*][B][COLOR=#0099CC]New Interactive [ICODE]slider(...)[/ICODE] Control & Lossless PNG Screenshots:[/COLOR][/B] Touch-draggable Material 3 slider card with [ICODE][-][/ICODE]/[ICODE][+][/ICODE] fine-tuning (and Volume Key stepping in [ICODE]BOOTMODE=1[/ICODE]), plus crisp ~250 KB lossless [ICODE].png[/ICODE] screenshots via [B]Vol-Down + Power[/B] ([ICODE]libpng 1.6.59[/ICODE]).
-[*][B][COLOR=#E67E22]Companion Ecosystem — AnyKernel3 & GitHub Action:[/COLOR][/B] Official [URL=https://github.com/Miustone/AROMA-Next-AnyKernel3]AROMA-Next-AnyKernel3[/URL] custom-kernel template (Android 10–16+ GKI 2.0 & Non-GKI) and reusable [URL=https://github.com/Miustone/aroma-next-action]Miustone/aroma-next-action@v1[/URL] CI packager!
-[*][B][COLOR=#0099CC]Modern HiDPI Splash & Nostalgia Animation:[/COLOR][/B] Crisp 920×360 HiDPI [B]AROMA-Next-Installer[/B] Google Sans splash screen with the classic AROMA echo-pulse animation & automatic proportional HiDPI scaling.
-[*][B][COLOR=#0099CC]Modernized 2026 Core Libraries:[/COLOR][/B] Upgraded all vendored libraries to [B][ICODE]zlib 1.4[/ICODE][/B], [B][ICODE]libpng 1.6.59[/ICODE][/B] (ARM NEON intrinsics), [B][ICODE]FreeType 2.15.0[/ICODE][/B] (LCD Subpixel + Variable Fonts), and RFC 3629-compliant [B][ICODE]minutf8[/ICODE][/B].
-[*][B][COLOR=#00AA55]Safe by Design (Zero Recovery Hangs):[/COLOR][/B] Cleanly pauses/resumes recovery, restores all DRM planes on exit, installs async-signal-safe [ICODE]SIGCONT[/ICODE] crash guards, and switches to Volume Key mode ([ICODE]EXIT 77[/ICODE]) if a recovery holds an unshared display lock.
-[*][B][COLOR=#E67E22]Single-Config Dual-Mode Engine (BOOTMODE=0 Touch GUI + BOOTMODE=1 Native Volume Key Selector):[/COLOR][/B] Write [B]only ONE [ICODE]aroma-config[/ICODE][/B] (zero MMT-Extended, zero duplicate bash menus!). In Custom Recovery ([ICODE]BOOTMODE=0[/ICODE]), AROMA-Next launches the full 60–120Hz Touch GUI; when flashed inside [B]Magisk, KernelSU, or APatch[/B] ([ICODE]BOOTMODE=1[/ICODE]), it automatically renders the [B]exact same [ICODE]aroma-config[/ICODE][/B] through its built-in native C Volume Key Selector with 48-column UTF-8 word-wrapping!
-[*][B][COLOR=#0099CC]High-Hz OLED Touch & Thread-Safe Screenshots:[/COLOR][/B] Scans [ICODE]/dev/input/event0..63[/ICODE], supports Multitouch Type-B ([ICODE]ABS_MT_SLOT[/ICODE]), and cleanly captures [ICODE].bmp[/ICODE] screenshots via [B]Vol-Down + Power[/B] with shutter flash.
-[/LIST]
 
 [CENTER][COLOR=#555555]━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[/COLOR][/CENTER]
 
 [SIZE=5][B][COLOR=#0099CC]Downloads — Which ZIP Should I Use?[/COLOR][/B][/SIZE]
 [B]GitHub Releases:[/B] [URL=https://github.com/Miustone/AROMA-Next-Installer/releases]https://github.com/Miustone/AROMA-Next-Installer/releases[/URL]
 
-Every release includes [B]4 purpose-built flashable ZIPs[/B] + standalone static binaries ([ICODE]arm64-v8a[/ICODE] & [ICODE]armeabi-v7a[/ICODE]):
+Every release includes [B]4 ready-to-flash ZIPs[/B] (64-bit & 32-bit combined):
 [LIST]
-[*][B][COLOR=#0099CC]AROMA-Next-Installer.zip[/COLOR] (Clean Base Installer Template):[/B] Minimal, clutter-free starter ZIP for ROM, kernel, or mod developers — includes the modern HiDPI nostalgia splash, Google Sans + Black & White defaults, Filemanager entry, and a clean sample [ICODE]updater-script[/ICODE].
-[*][B][COLOR=#00AA55]AROMA-Next-Magisk-Template.zip[/COLOR] (Magisk / KernelSU / APatch Template):[/B] Ready-to-use [B]Systemless-First[/B] (+ optional Pre-RW) Dual-Mode module template — [B]one [ICODE]aroma-config[/ICODE][/B] drives both Recovery Touch GUI ([ICODE]BOOTMODE=0[/ICODE]) and AROMA-Next's built-in [B]native Volume Key Selector[/B] ([ICODE]BOOTMODE=1[/ICODE] in Magisk / KSU / APatch) with zero MMT-Extended needed!
-[*][B][COLOR=#9B59B6]AROMA-Next-Filemanager.zip[/COLOR] (Standalone Filemanager & Module Manager):[/B] Boots directly into [B]AROMA-Next-Filemanager[/B] to manage [ICODE]/data/adb/modules[/ICODE], [ICODE]/sdcard[/ICODE], and system partitions from Recovery (also built into the 3-Dot Menu of every other ZIP).
-[*][B][COLOR=#E67E22]AROMA-Next-Demo.zip[/COLOR] (Full Interactive Feature Showcase):[/B] Flash on demand to test the entire AROMA-Next V26.11 feature set — Splash & Animation, all 7 Themes, all 7 Fonts, all 5 Transitions, Multilanguage UTF-8, Checkboxes, Forms, Menubox, V26.11 Changelog, Apache 2.0 License, Filemanager, and simulated install progress.
-[*][B][ICODE]aroma_installer-arm64[/ICODE] & [ICODE]aroma_installer-arm32[/ICODE]:[/B] Standalone static ELF binaries for custom integration.
+[*][B][COLOR=#E67E22]AROMA-Next-Demo.zip[/COLOR] (Try Everything Safely):[/B] Interactive tour of all Themes, Accents, Fonts, Transitions, Touch Slider, Touch Keyboard Text Input, Pre-Flash Summary, Filemanager & simulated install. [B]Makes zero changes to your device![/B]
+[*][B][COLOR=#9B59B6]AROMA-Next-Filemanager.zip[/COLOR] (Standalone Rescue Toolkit):[/B] Boots directly into [B]ANF[/B] — manage Magisk/KSU/APatch modules, Bootloop-Saver, 1-tap Boot/Init_Boot/DTBO backup, highlighted log viewer, ZIP inspector, file browser & Quick Reboot.
+[*][B][COLOR=#00AA55]AROMA-Next-Magisk-Template.zip[/COLOR] (For Module Developers):[/B] Ready-to-use Dual-Mode template — write one config and get both Recovery Touch GUI and Root App Volume Key menus automatically.
+[*][B][COLOR=#0099CC]AROMA-Next-Installer.zip[/COLOR] (For ROM / Kernel Developers):[/B] Clean, minimal base installer template for custom ROMs, kernels & flashable mods.
 [/LIST]
 
 [B][COLOR=#00AA55]Verified Devices & Recoveries:[/COLOR][/B]
 [LIST]
-[*][B]Google Pixel 7 Pro[/B] ([ICODE]cheetah[/ICODE], Android 16/17) — OrangeFox R12.0 ([ICODE]exynos-drm[/ICODE] Atomic KMS) — since [ICODE]V26.11-RC1[/ICODE]
-[*][B]OnePlus 15[/B] [I](+ Qualcomm [ICODE]msm_drm[/ICODE] devices)[/I] — [B]AERA Recovery[/B] (Dual-LM Source-Split + High-FD [ICODE]OUTFD >= 10[/ICODE]) — since [ICODE]V26.11-RC2-PRE2[/ICODE]
+[*][B]Google Pixel 7 Pro[/B] ([ICODE]cheetah[/ICODE], Android 16/17) — OrangeFox R12.0
+[*][B]OnePlus 15[/B] [I](+ Qualcomm [ICODE]msm_drm[/ICODE] devices)[/I] — [B]AERA Recovery[/B] (incl. opt-in host-side Frame Mirror screen recording)
 [/LIST]
-[COLOR=#7F8C8D][I]Tested on another device or recovery? Feedback and [ICODE]/tmp/recovery.log[/ICODE] reports are always welcome![/I][/COLOR]
+[COLOR=#7F8C8D][I]Tested on another device or recovery? Share your feedback or [ICODE]/sdcard/ANI/[/ICODE] log in this thread![/I][/COLOR]
 
 [CENTER][COLOR=#555555]━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[/COLOR][/CENTER]
 
-[SIZE=5][B][COLOR=#E67E22]Developer & Module Author Corner[/COLOR][/B][/SIZE]
-[COLOR=#7F8C8D]Everything below is intended for ROM builders, kernel devs, and Magisk / KernelSU / APatch module authors integrating AROMA-Next into their own ZIPs.[/COLOR]
-
-[SPOILER="Click to expand Developer Guide, Systemless API, Architecture & Build Instructions"]
-[SIZE=4][B][COLOR=#0099CC]1. Dual-Mode Systemless & Optional Pre-RW Template ([ICODE]magisk-template/[/ICODE])[/COLOR][/B][/SIZE]
-Modern Android ([ICODE]/system[/ICODE], [ICODE]/vendor[/ICODE], [ICODE]/product[/ICODE], [ICODE]/system_ext[/ICODE]) uses read-only [B]EROFS[/B] or deduplicated [ICODE]shared_blocks[/ICODE] [ICODE]ext4[/ICODE] with [ICODE]dm-verity[/ICODE]. [ICODE]AROMA-Next-Magisk-Template.zip[/ICODE] solves this cleanly:
+[SIZE=5][B][COLOR=#0099CC]Projects Powered by AROMA-Next[/COLOR][/B][/SIZE]
+All packaged automatically with zero committed binaries via [URL=https://github.com/Miustone/aroma-next-action]Miustone/aroma-next-action@v1[/URL]:
 [LIST]
-[*][B][COLOR=#00AA55]Systemless Mode (Default):[/COLOR][/B] Outputs a standard Magisk / KernelSU / APatch overlay module ([ICODE]$MODPATH[/ICODE], or directly [ICODE]/data/adb/modules/<id>[/ICODE] via the built-in standalone recovery installer). Works on EROFS & active [ICODE]dm-verity[/ICODE] with zero bootloop risk.
-[*][B][COLOR=#E67E22]Direct RW Mode (Optional):[/COLOR][/B] For partitions pre-converted with [ICODE]RO2RW[/ICODE] / [ICODE]SystemRW[/ICODE] and rebooted beforehand ([ICODE]aroma_probe_rw()[/ICODE] checks real writability first and falls back to Systemless if read-only).
+[*][B][URL=https://github.com/Miustone/ANI-Root-AIO]ANI-Root-AIO[/URL][/B] — Universal All-in-One Root flasher (Magisk, Kitsune, Alpha, KernelSU / Next / SukiSU LKM, APatch with live Touch SuperKey keyboard)
+[*][B][URL=https://github.com/Miustone/ANI-RootHiding-AIO]ANI-RootHiding-AIO[/URL][/B] — All-in-One Root Hiding & Play Integrity stack with automated upstream updates
+[*][B][URL=https://github.com/Miustone/ANI-SmaliPatcher]ANI-SmaliPatcher[/URL][/B] — On-device Android 10–17 [ICODE]services.jar[/ICODE] patcher
+[*][B][URL=https://github.com/Miustone/ANI-DFE-RO2RW]ANI-DFE-RO2RW[/URL][/B] — Disable Force Encryption + RO2RW All-in-One flasher
+[*][B][URL=https://github.com/Miustone/ANI-Debloater]ANI-Debloater[/URL][/B] — Dynamic Systemless Debloater with live app discovery ([URL=https://xdaforums.com/t/aroma-next-adsd-aroma-dynamic-systemless-debloater-module.4810438/]XDA[/URL])
+[*][B][URL=https://github.com/Miustone/ANI-DeviceTree-Forge]ANI-DeviceTree-Forge[/URL][/B] — On-device device-tree & partition metadata dumper
+[*][B][URL=https://github.com/Miustone/AROMA-Next-AnyKernel3]AROMA-Next-AnyKernel3[/URL][/B] — Official AnyKernel3 custom kernel template (GKI 2.0 & Non-GKI)
+[*][B][URL=https://github.com/Miustone/NLSound]NLSound — AROMA-Next Edition[/URL][/B] — Hi-Fi audio tuning module ([URL=https://xdaforums.com/t/aroma-next-nlsound-audio-mod-ule.4810427/]XDA[/URL])
 [/LIST]
 
-[B]Helper API ([ICODE]aroma-mod-lib.sh[/ICODE]) for [ICODE]customize.sh[/ICODE]:[/B]
-[CODE]aroma_run_config_if_needed   # Auto-runs Volume Key Selector from aroma-config in BOOTMODE=1!
-aroma_mod_init "$REQ_MODE" "$MODPATH" 1
-aroma_mod_edit_prop "ro.config.media_vol_steps" "30"
-aroma_mod_copy "$MODPATH/files/my.conf" "system/etc/my.conf" 0644
-aroma_mod_delete "system/app/ExampleBloat" "dir"
-aroma_mod_patch_file "system/etc/hosts" "s/old_entry/new/"[/CODE]
+[CENTER][COLOR=#555555]━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[/COLOR][/CENTER]
 
-[B]Launching ANF (Filemanager) from any [ICODE]aroma-config[/ICODE]:[/B]
-[CODE]filemanager();                   # Opens Modules / Storage view
-filemanager("/data/adb/modules"); # Opens specific start directory[/CODE]
+[SIZE=5][B][COLOR=#E67E22]Developer & Technical Corner[/COLOR][/B][/SIZE]
+[COLOR=#7F8C8D]For full technical specs, Edify reference, Dual-Mode flowcharts & build instructions, see the complete [URL=https://github.com/Miustone/AROMA-Next-Installer/blob/main/WIKI.md]WIKI.md[/URL].[/COLOR]
 
-[B]Automatic CI Packaging with Reusable GitHub Action ([URL=https://github.com/Miustone/aroma-next-action]Miustone/aroma-next-action@v1[/URL]):[/B]
-Package your module, AnyKernel3 kernel, or ROM with official ANI binaries automatically in GitHub Actions without committing binaries into your repo!
+[SPOILER="Click to expand Quick Developer Snippets & Under-the-Hood Overview"]
+[B]1. Zero-Bloat CI Packaging ([URL=https://github.com/Miustone/aroma-next-action]Miustone/aroma-next-action@v1[/URL]):[/B]
+Never commit ~6 MB of binaries into your repo again — GitHub Actions automatically lints your [ICODE]aroma-config[/ICODE] and merges your source with the latest official ANI release:
 [CODE]- uses: Miustone/aroma-next-action@v1
   with:
     source_dir: .
@@ -104,29 +101,30 @@ Package your module, AnyKernel3 kernel, or ROM with official ANI binaries automa
     output_zip: dist/MyModule-AROMA.zip
     github_token: ${{ secrets.GITHUB_TOKEN }}[/CODE]
 
-[SIZE=4][B][COLOR=#0099CC]2. Under-the-Hood Engine Modernization[/COLOR][/B][/SIZE]
+[B]2. New V26.12 Edify Commands & Shell Helpers:[/B]
+[CODE]slider(...)                # Touch-draggable slider + VolKey stepper
+inputbox(...)              # Touch QWERTY keyboard + VolKey text editor
+summary(...)               # Material 3 pre-flash review card
+preset_save / preset_load  # Save & reload .anipreset profiles
+sound("tap|ok|warn|done")  # Zero-dep ALSA UI micro-sounds or .wav
+net_status / require_network  # USB-C LAN check + BOOTMODE=1 warning[/CODE]
+
+[B]3. Under-the-Hood Modernization (Full Details in WIKI.md):[/B]
 [LIST]
-[*][B]64-bit & C11 Cleanliness:[/B] Replaced 32-bit pointer truncations ([ICODE]uintptr_t[/ICODE]/[ICODE]intptr_t[/ICODE]), fixed [ICODE]AARRAY_ITEM[/ICODE] sizing, [ICODE]0755[/ICODE] permissions, [ICODE]ag_draw_strecth_ex[/ICODE] bounds clipping, C11 inline linkage, and ARM64 NEON blitter alpha init.
-[*][B]DRM/KMS Atomic Engine ([ICODE]src/libs/graph_drm.c[/ICODE]):[/B] Zero [ICODE]libdrm.so[/ICODE] dependency; inherits DRM master FDs via [ICODE]/proc/self/fd[/ICODE], drives Atomic KMS double-buffered dumb buffers with direct single-pass NEON blitting, handles Exynos/Tensor [ICODE]RGBA8888[/ICODE] & Qualcomm [ICODE]msm_drm[/ICODE] Dual-LM Source-Split, restores all recovery planes before [ICODE]RMFB[/ICODE], and falls back to [ICODE]SETCRTC[/ICODE] + [ICODE]DIRTYFB[/ICODE] / [ICODE]fbdev[/ICODE].
-[*][B]Vendored Libraries (2026):[/B] [ICODE]zlib 1.4[/ICODE], [ICODE]libpng 1.6.59[/ICODE] (ARM NEON), [ICODE]FreeType 2.15.0[/ICODE], RFC 3629 [ICODE]minutf8[/ICODE].
-[*][B]Input & Recovery Safety:[/B] [ICODE]INDR_MAXDEV = 64[/ICODE], Multitouch Type-B [ICODE]ABS_MT_SLOT[/ICODE], LED vibrator fallback, ancestor [ICODE]SIGSTOP[/ICODE]/[ICODE]SIGCONT[/ICODE] chain, high-FD [ICODE]/proc/self/fd/$OUTFD[/ICODE] pipe handling, and [ICODE]EXIT 77[/ICODE] non-GUI fallback.
+[*]Pure static [ICODE]arm64-v8a[/ICODE] + [ICODE]armeabi-v7a[/ICODE] binaries (NDK r27c / Zig), zero [ICODE]libdrm.so[/ICODE] / [ICODE]libasound.so[/ICODE] dependencies.
+[*]Atomic KMS double-buffered display engine + 1800 ms first-commit DRM Watchdog ([ICODE]EXIT 77[/ICODE] auto-fallback to [ICODE]--volkey[/ICODE]) + opt-in host Frame Mirror export (PR #2 by [ICODE]@jeanrivera[/ICODE]).
+[*]Modernized 2026 vendored libraries: [ICODE]zlib 1.4[/ICODE], [ICODE]libpng 1.6.59[/ICODE] (ARM NEON), [ICODE]FreeType 2.15.0[/ICODE], RFC 3629 [ICODE]minutf8[/ICODE].
+[*]3-tier haptics probing ([ICODE]evdev EV_FF[/ICODE] → [ICODE]leds/vibrator[/ICODE] → [ICODE]timed_output[/ICODE]), OLED-safe backlight slider, zero-dep kernel ALSA PCM audio, and static Edify linter ([ICODE]python build.py --check-config[/ICODE]).
 [/LIST]
-
-[SIZE=4][B][COLOR=#0099CC]3. Building from Source[/COLOR][/B][/SIZE]
-[CODE]# Using Android NDK (r27c+):
-ndk-build NDK_PROJECT_PATH=. APP_BUILD_SCRIPT=Android.mk NDK_APPLICATION_MK=Application.mk -j4
-
-# Cross-compiling static binaries + all 4 ZIPs via Zig:
-python build.py --arch arm64 arm32[/CODE]
 [/SPOILER]
 
 [CENTER][COLOR=#555555]━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[/COLOR][/CENTER]
 
 [SIZE=4][B][COLOR=#0099CC]Links & Credits[/COLOR][/B][/SIZE]
 [LIST]
-[*][B]Source, Releases & Changelog (GitHub):[/B] [URL=https://github.com/Miustone/AROMA-Next-Installer]https://github.com/Miustone/AROMA-Next-Installer[/URL]
-[*][B]Full Developer Wiki (BOOTMODE=0/1, Edify, Modules, ROMs & Filemanager):[/B] [URL=https://github.com/Miustone/AROMA-Next-Installer/blob/main/WIKI.md]WIKI.md[/URL]
-[*][B]Live Real-World Showcase Modules:[/B] [URL=https://github.com/Miustone/NLSound]NLSound — AROMA-Next Edition[/URL] ([URL=https://xdaforums.com/t/aroma-next-nlsound-audio-mod-ule.4810427/]XDA[/URL]) • [URL=https://github.com/Miustone/ADSD]ADSD — Dynamic Systemless Debloater[/URL] ([URL=https://xdaforums.com/t/aroma-next-adsd-aroma-dynamic-systemless-debloater-module.4810438/]XDA[/URL])
+[*][B]GitHub Repository & Releases:[/B] [URL=https://github.com/Miustone/AROMA-Next-Installer]https://github.com/Miustone/AROMA-Next-Installer[/URL]
+[*][B]Complete Wiki & Developer Guide:[/B] [URL=https://github.com/Miustone/AROMA-Next-Installer/blob/main/WIKI.md]WIKI.md[/URL]
+[*][B]Full Changelog:[/B] [URL=https://github.com/Miustone/AROMA-Next-Installer/blob/main/CHANGELOG.md]CHANGELOG.md[/URL]
 [*][B]Support:[/B] [URL=https://xdaforums.com/m/miustone.4756773/][COLOR=#00AA55]Miustone[/COLOR][/URL] (XDA & [URL=https://github.com/Miustone]GitHub[/URL])
 [*][B]Original AROMA Installer:[/B] [URL=https://github.com/amarullz/AROMA-Installer]Ahmad Amarullah (amarullz)[/URL] — [COLOR=#7F8C8D]2013 amarullz | 2026 Miustone — Apache License 2.0[/COLOR]
 [/LIST]
