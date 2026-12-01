@@ -12,6 +12,9 @@ All notable changes in **AROMA-Next-Installer** are documented per release below
   - Supports wrapped description hints, character-length caps (`max_len`, up to 511), `.prop` key updates via `aui_set_prop_key()`, previous-value restoration on Back/Retry, and clean wizard Back navigation on Cancel.
   - Non-blocking `BOOTMODE=1` Volume Key mode handler (`avk_inputbox`) supporting `--preset` / `AROMA_PRESET` and default fallback without stalling headless installs.
   - Documented `inputbox(...)` in [`WIKI.md`](WIKI.md).
+- **Opt-In Frame Mirror Export for Host-Side Screen Recording (`src/libs/graph_drm.c`, `src/main/aroma.c`, `docs/FRAME-MIRROR.md`, PR #2 by `@jeanrivera`):**
+  - Vendor-neutral seqlock frame-mirror hook (`AROMA_MIRROR`, `AROMA_MIRROR_EVENT`, `AROMA_MIRROR_SIZE`, `AROMA_MIRROR_KEEP_PARENT`, `AROMA_MIRROR_LOG`) letting host recoveries (such as AERA Recovery) record ANI's DRM frames tear-free while completely inert by default.
+  - Hardened with `SIGPIPE` ignore (safe if host recorder closes FIFO mid-flash), ping-pong `maps[next_idx]` buffer selection, and `<= 4096` dimension bounds checks.
 
 ---
 

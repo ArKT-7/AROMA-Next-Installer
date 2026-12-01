@@ -1172,13 +1172,13 @@ static void ag_drm_mirror_frame(const unsigned char *fb_map, uint32_t pitch) {
   const char *size = ag_mirror_env("AROMA_MIRROR_SIZE", NULL);
   if (size != NULL) {
     int w = 0, h = 0;
-    if (sscanf(size, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) { out_w = w; out_h = h; }
+    if (sscanf(size, "%dx%d", &w, &h) == 2 && w > 0 && w <= 4096 && h > 0 && h <= 4096) { out_w = w; out_h = h; }
   } else {
     const char *ew = ag_mirror_env("AERA_RECORDER_WIDTH", NULL);
     const char *eh = ag_mirror_env("AERA_RECORDER_HEIGHT", NULL);
     if (ew != NULL && eh != NULL) {
       int w = atoi(ew), h = atoi(eh);
-      if (w > 0 && h > 0) { out_w = w; out_h = h; }
+      if (w > 0 && w <= 4096 && h > 0 && h <= 4096) { out_w = w; out_h = h; }
     }
   }
 
@@ -1288,10 +1288,11 @@ void ag_drm_flush(void) {
     dirty.clips_ptr = (uint64_t)(uintptr_t) &clip;
     ag_drm_ioctl(ag_drm.fd, DRM_IOCTL_MODE_DIRTYFB, &dirty);
   }
-  if (ag_drm.maps[next_idx] != NULL) {
-    /* Mirror the canvas (maps[0]) - the buffer the compositor actually fills.
-       maps[next_idx] is the presented buffer, which stays blank until a swap. */
-    ag_drm_mirror_frame(ag_drm.maps[0], ag_drm.pitch);
+  {
+    const unsigned char *mirror_src = (ag_drm.maps[next_idx] != NULL) ? ag_drm.maps[next_idx] : ag_drm.maps[0];
+    if (mirror_src != NULL) {
+      ag_drm_mirror_frame(mirror_src, ag_drm.pitch);
+    }
   }
   pthread_mutex_unlock(&ag_drm_lock);
 }
