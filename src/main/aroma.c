@@ -398,7 +398,12 @@ int main(int argc, char ** argv) {
     }
 
     /* Keep AROMA_TMP intact in --config-only mode so customize.sh can read *.prop */
-    if (!a_config_only_mode()) {
+    if (a_config_only_mode()) {
+      if (ani_log_last_path()[0] == '\0') {
+        ani_log_auto_save(retval, 1);
+      }
+    }
+    else {
       unlink(AROMA_TMP_S);
       remove_directory(AROMA_TMP);
       a_check_reboot();

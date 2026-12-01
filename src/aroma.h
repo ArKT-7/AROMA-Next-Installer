@@ -807,6 +807,18 @@ int aroma_start_install(
 );
 
 //
+// AROMA Automatic Installation Logging (BOOTMODE=0 & BOOTMODE=1)
+//
+void         ani_log_sanitize_project(const char * raw, char * out, size_t out_sz);
+void         ani_log_project_name(char * out, size_t out_sz);
+void         ani_log_append_session(const char * tag, const char * text);
+void         ani_log_append_volkey(const char * line);
+byte         ani_log_auto_save(int exit_code, byte config_only);
+const char * ani_log_last_path(void);
+byte         ani_log_has_install_log(void);
+void         ani_log_show_save_dialog(AWINDOWP parent);
+
+//
 // AROMA THEME MANAGER
 //
 void        atheme_releaseall();

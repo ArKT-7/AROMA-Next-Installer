@@ -140,48 +140,7 @@ char * ai_fixlen(char * str, char * addstr) {
 void ai_actionsavelog(char * name) {
 }
 void ai_dump_logs() {
-  char dumpname[256];
-  char msgtext[256];
-  snprintf(dumpname, 255, "%s.log.txt", getArgv(1));
-  snprintf(msgtext, 255, "Install Log will be saved into:\n\n<#060>%s</#>\n\nAre you sure you want to save it?", dumpname);
-  byte res = aw_confirm(
-               ai_win,
-               "Save Install Log",
-               msgtext,
-               "@alert",
-               NULL,
-               NULL
-             );
-             
-  if (res) {
-    byte cpres = alib_copy(AROMA_INSTALL_LOG, dumpname);
-    
-    if (cpres == 1) {
-      aw_alert(
-        ai_win,
-        "Save Install Log",
-        "Install Logs has been saved...",
-        "@info",
-        NULL
-      );
-    }
-    else {
-      char errstr[3][64] = {
-        "No Log Available",
-        "Cannot create log file",
-        "Error read & write log"
-      };
-      char errInfo[128];
-      snprintf(errInfo, 128, "Cannot save the install logs:\n  %s", errstr[cpres - 2]);
-      aw_alert(
-        ai_win,
-        "Save Install Log Error",
-        "Install Logs has been saved...",
-        "@alert",
-        NULL
-      );
-    }
-  }
+  ani_log_show_save_dialog(ai_win);
 }
 static void * aroma_install_package(void * cookie) {
   //-- Extract update-binary (traditional AROMA, Magisk bridge, or auto-detected Magisk module)
@@ -358,11 +317,12 @@ static void * aroma_install_package(void * cookie) {
   // LOGS("Installer: Wait For PID\n");
   waitpid(pid, &ai_return_status, 0);
   
-  if (!WIFEXITED(ai_return_status) || WEXITSTATUS(ai_return_status) != 0) {
-    snprintf(buffer, 1023, "Installer Error (Status %d)", WEXITSTATUS(ai_return_status));
+  int exit_rc = WIFEXITED(ai_return_status) ? WEXITSTATUS(ai_return_status) : 1;
+  if (exit_rc != 0) {
+    snprintf(buffer, 1023, "Installer Error (Status %d)", exit_rc);
   }
   else {
-    snprintf(buffer, 1023, "Installer Sucessfull (Status %d)", WEXITSTATUS(ai_return_status));
+    snprintf(buffer, 1023, "Installer Successful (Status %d)", exit_rc);
   }
   
   // LOGS("Installer: Wait Finished\n");
@@ -370,8 +330,16 @@ static void * aroma_install_package(void * cookie) {
   timeinfo = localtime (&rawtime);
   fprintf(fp, "\n\n%s\n", buffer);
   fprintf(fp, "\n\nEnd at : %s\n", asctime (timeinfo));
-  fclose(fpi);
   fclose(fp);
+
+  //-- Automatically save full structured log to /sdcard/ANI/<ProjectName>/
+  if (ani_log_auto_save(exit_rc, 0)) {
+    fprintf(fpi, "\n[ANI] Log saved: %s\n", ani_log_last_path());
+    char logline[600];
+    snprintf(logline, sizeof(logline), "\n[ANI] Log saved: %s\n", ani_log_last_path());
+    actext_appendtxt(ai_buftxt, logline);
+  }
+  fclose(fpi);
   //-- Reopen Zip
   // LOGS("Installer: Reopen ZIP\n");
   az_init(getArgv(1));

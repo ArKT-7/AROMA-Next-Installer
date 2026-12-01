@@ -109,6 +109,7 @@ static long long avk_now_ms(void) {
 
 /* Output helpers: supports both Recovery/Magisk OUTFD (`ui_print`) and direct stdout (KSU/APatch) */
 static void avk_emit_single_line(const char * line) {
+  ani_log_append_volkey(line ? line : "");
   FILE * out = apipe();
   if (!out) {
     out = stdout;
@@ -1155,9 +1156,11 @@ int avk_run_install(const char * title, const char * desc) {
   avk_print_header(title, desc);
 
   /* Config-only mode (invoked from customize.sh in Magisk / KernelSU / APatch app):
-   * Stop cleanly here and leave AROMA_TMP prop files intact for customize.sh to apply. */
+   * Auto-initialize /sdcard/ANI/<ProjectName>/<ProjectName>_YYYYMMDD_HHMMSS.log
+   * with all wizard choices & probes, and leave AROMA_TMP prop files intact for customize.sh. */
   if (g_vk_config_only) {
     g_vk_done_install = 1;
+    ani_log_auto_save(0, 1);
     avk_emit_single_line("- AROMA-Next configuration captured; continuing module install...");
     return 0;
   }
@@ -1206,6 +1209,7 @@ int avk_run_install(const char * title, const char * desc) {
   }
 
   close(pipefd[1]);
+  FILE * logfp = fopen(AROMA_INSTALL_LOG, "wb");
   FILE * from_child = fdopen(pipefd[0], "r");
   if (from_child) {
     char line[1024];
@@ -1219,6 +1223,7 @@ int avk_run_install(const char * title, const char * desc) {
         if (msg[0] == '@') {
           msg++;
         }
+        if (logfp) fprintf(logfp, "%s\n", msg);
         avk_emit_single_line(msg);
       }
       else if (strcmp(line, "ui_print") == 0 ||
@@ -1227,14 +1232,22 @@ int avk_run_install(const char * title, const char * desc) {
         continue;
       }
       else if (len > 0) {
+        if (logfp) fprintf(logfp, "%s\n", line);
         avk_emit_single_line(line);
       }
     }
     fclose(from_child);
   }
+  if (logfp) {
+    fclose(logfp);
+  }
 
   int status = 0;
   waitpid(pid, &status, 0);
+  int exit_rc = WIFEXITED(status) ? WEXITSTATUS(status) : 1;
   az_init(getArgv(1));
-  return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+  if (ani_log_auto_save(exit_rc, 0)) {
+    avk_printf("- [ANI] Log saved: %s", ani_log_last_path());
+  }
+  return exit_rc;
 }

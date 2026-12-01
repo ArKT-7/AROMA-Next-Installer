@@ -22,6 +22,180 @@ aroma_progress() {
   fi
 }
 
+# Sanitize a project name for safe /sdcard/ANI/<ProjectName>/ directory & filenames
+_ani_sanitize_name() {
+  printf '%s' "$1" \
+    | sed 's/<[^>]*>//g' \
+    | tr -cs 'A-Za-z0-9._-' '_' \
+    | sed 's/^[_.-]*//; s/[_.-]*$//' \
+    | cut -c1-64
+}
+
+# Derive project name from ANI_PROJECT_NAME, aroma-config rom_name, module.prop, or ZIP basename
+_ani_resolve_project_name() {
+  local raw="" cfg="" mp="" zbase=""
+  if [ -n "$ANI_PROJECT_NAME" ]; then
+    raw="$ANI_PROJECT_NAME"
+  fi
+  if [ -z "$raw" ]; then
+    for cfg in \
+      "$MODPATH/META-INF/com/google/android/aroma-config" \
+      "$TMPDIR/META-INF/com/google/android/aroma-config"; do
+      if [ -f "$cfg" ]; then
+        raw="$(sed -n 's/^[[:space:]]*ini_set[[:space:]]*([[:space:]]*"rom_name"[[:space:]]*,[[:space:]]*"\([^"]*\)".*/\1/p' "$cfg" 2>/dev/null | head -n1)"
+        case "$raw" in
+          ""|"AROMA Installer"|"AROMA-Next"|"AROMA-Next-Installer"|"Sample ROM") raw="" ;;
+        esac
+        [ -n "$raw" ] && break
+      fi
+    done
+  fi
+  if [ -z "$raw" ]; then
+    for mp in "$MODPATH/module.prop" "$TMPDIR/module.prop"; do
+      if [ -f "$mp" ]; then
+        raw="$(grep -E '^name=' "$mp" 2>/dev/null | head -n1 | cut -d'=' -f2- | tr -d '\r')"
+        [ -z "$raw" ] && raw="$(grep -E '^id=' "$mp" 2>/dev/null | head -n1 | cut -d'=' -f2- | tr -d '\r')"
+        [ -n "$raw" ] && break
+      fi
+    done
+  fi
+  if [ -z "$raw" ] && [ -n "$ZIPFILE" ]; then
+    zbase="$(basename "$ZIPFILE")"
+    raw="${zbase%.zip}"
+    raw="${raw%.ZIP}"
+  fi
+  local clean
+  clean="$(_ani_sanitize_name "$raw")"
+  [ -n "$clean" ] && printf '%s' "$clean" || printf '%s' "AROMA-Next"
+}
+
+# Finalize BOOTMODE=1 log on installer shell exit (preserving any prior EXIT trap)
+_ani_finalize_bootmode_log() {
+  local rc="$1"
+  if [ "$_ANI_LOG_FINALIZED" = "1" ]; then
+    return "$rc"
+  fi
+  _ANI_LOG_FINALIZED=1
+
+  if [ -n "$ANI_LOG_FILE" ] && [ -w "$ANI_LOG_FILE" ]; then
+    local ts status_str
+    ts="$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo unknown)"
+    [ "$rc" -eq 0 ] && status_str="SUCCESS" || status_str="ERROR"
+    {
+      printf '====================================================================\n'
+      printf '  Installation Finished — Exit Code: %s (%s) at %s\n' "$rc" "$status_str" "$ts"
+      printf '====================================================================\n'
+    } >> "$ANI_LOG_FILE" 2>/dev/null || true
+    _ani_emit_ui "- [ANI] Log saved: $ANI_LOG_FILE"
+  fi
+
+  if [ -n "$_ANI_PREV_EXIT_TRAP" ]; then
+    eval "$_ANI_PREV_EXIT_TRAP" || true
+  fi
+  return "$rc"
+}
+
+_ani_emit_ui() {
+  if [ "$BOOTMODE" = "true" ] || [ "$BOOTMODE" = "1" ]; then
+    printf '%s\n' "$1"
+  elif [ -n "$OUTFD" ] && [ -e "/proc/self/fd/$OUTFD" ]; then
+    printf 'ui_print %s\nui_print\n' "$1" > "/proc/self/fd/$OUTFD" 2>/dev/null || printf '%s\n' "$1"
+  else
+    printf '%s\n' "$1"
+  fi
+}
+
+# Attach automatic /sdcard/ANI/<ProjectName>/<ProjectName>_YYYYMMDD_HHMMSS.log
+# capture for BOOTMODE=1 (Magisk / KernelSU / APatch) module installations.
+_ani_start_bootmode_log() {
+  [ "$_ANI_LOG_HOOKED" = "1" ] && return 0
+  _ANI_LOG_HOOKED=1
+
+  local existing=""
+  if [ -n "$AROMA_TMP" ] && [ -f "$AROMA_TMP/ani_log_file" ]; then
+    existing="$(head -n1 "$AROMA_TMP/ani_log_file" 2>/dev/null | tr -d '\r\n')"
+  fi
+
+  if [ -n "$existing" ] && [ -w "$existing" ]; then
+    ANI_LOG_FILE="$existing"
+  else
+    local proj ts_human ts_compact root dir cand model dev brand rel sdk arch slot rootmgr
+    proj="$(_ani_resolve_project_name)"
+    ts_human="$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo unknown)"
+    ts_compact="$(date '+%Y%m%d_%H%M%S' 2>/dev/null || echo 00000000_000000)"
+
+    ANI_LOG_FILE=""
+    for root in /sdcard/ANI /data/media/0/ANI /storage/emulated/0/ANI /cache/ANI "${TMPDIR:-/dev/tmp}/ANI"; do
+      case "$root" in
+        /sdcard/ANI) [ -e /sdcard ] || continue ;;
+        /data/media/0/ANI) [ -d /data/media/0 ] || continue ;;
+        /storage/emulated/0/ANI) [ -d /storage/emulated/0 ] || continue ;;
+        /cache/ANI) [ -w /cache ] || continue ;;
+      esac
+      dir="$root/$proj"
+      mkdir -p "$dir" 2>/dev/null || continue
+      cand="$dir/${proj}_${ts_compact}.log"
+      if : > "$cand" 2>/dev/null; then
+        ANI_LOG_FILE="$cand"
+        break
+      fi
+    done
+
+    if [ -n "$ANI_LOG_FILE" ]; then
+      model="$(getprop ro.product.model 2>/dev/null)"
+      dev="$(getprop ro.product.device 2>/dev/null)"
+      brand="$(getprop ro.product.brand 2>/dev/null)"
+      rel="$(getprop ro.build.version.release 2>/dev/null)"
+      sdk="$(getprop ro.build.version.sdk 2>/dev/null)"
+      arch="$(uname -m 2>/dev/null)"
+      slot="$(getprop ro.boot.slot_suffix 2>/dev/null)"
+      if [ "$KSU" = "true" ] || [ -e /data/adb/ksu ]; then
+        rootmgr="KernelSU"
+      elif [ "$APATCH" = "true" ] || [ -e /data/adb/ap ]; then
+        rootmgr="APatch"
+      elif [ -d /data/adb/magisk ]; then
+        rootmgr="Magisk"
+      else
+        rootmgr="Unknown"
+      fi
+      {
+        printf '====================================================================\n'
+        printf '  AROMA-Next-Installer (ANI) — Automatic Installation Log\n'
+        printf '====================================================================\n'
+        printf 'Timestamp     : %s\n' "$ts_human"
+        printf 'Mode          : BOOTMODE=1 (Android Root App)\n'
+        printf 'Project       : %s\n' "$proj"
+        printf 'ZIP Package   : %s\n' "${ZIPFILE:-unknown}"
+        printf '%s\n' '--------------------------------------------------------------------'
+        printf '[Device & Environment]\n'
+        printf 'Model         : %s (%s)\n' "${model:-unknown}" "${dev:-unknown}"
+        printf 'Brand         : %s\n' "${brand:-unknown}"
+        printf 'Android / SDK : Android %s (API %s)\n' "${rel:-unknown}" "${sdk:-unknown}"
+        printf 'Architecture  : %s\n' "${arch:-unknown}"
+        printf 'Active Slot   : %s\n' "${slot:-non-A/B}"
+        printf 'Root Manager  : %s\n' "$rootmgr"
+        printf 'AROMA_TMP     : %s\n' "${AROMA_TMP:-unset}"
+        printf '%s\n' '--------------------------------------------------------------------'
+        printf '[Module Installation Output (BOOTMODE=1)]\n'
+      } > "$ANI_LOG_FILE" 2>/dev/null || true
+    fi
+  fi
+
+  if [ -n "$ANI_LOG_FILE" ]; then
+    export ANI_LOG_FILE
+    chmod 644 "$ANI_LOG_FILE" 2>/dev/null || true
+    ui_print() {
+      _ani_emit_ui "$1"
+      if [ -n "$ANI_LOG_FILE" ]; then
+        printf '%s\n' "$1" >> "$ANI_LOG_FILE" 2>/dev/null || true
+      fi
+    }
+    _ANI_PREV_EXIT_TRAP="$(trap 2>/dev/null | sed -n "s/^trap -- '\(.*\)' EXIT$/\1/p; s/^trap '\(.*\)' EXIT$/\1/p" | head -n1)"
+    trap '_ani_finalize_bootmode_log $?' EXIT
+    _ani_emit_ui "- [ANI] Logging install to: $ANI_LOG_FILE"
+  fi
+}
+
 # Run AROMA-Next's built-in Volume Key Selector automatically in BOOTMODE=1
 # (works identically across Magisk App, KernelSU App, and APatch App!)
 # Sets and exports AROMA_TMP pointing to the generated *.prop directory.
@@ -57,6 +231,8 @@ aroma_run_config_if_needed() {
   done
 
   if [ -z "$bin_path" ] || [ ! -x "$bin_path" ]; then
+    export AROMA_TMP="$prop_dir"
+    _ani_start_bootmode_log
     ui_print "! AROMA-Next binary unavailable for $arch; continuing with defaults."
     return 1
   fi
@@ -71,6 +247,9 @@ aroma_run_config_if_needed() {
   fi
   local rc=$?
   rm -rf "$work" 2>/dev/null || true
+
+  # Automatically continue capturing all customize.sh ui_print output into /sdcard/ANI/<ProjectName>/
+  _ani_start_bootmode_log
 
   if [ "$rc" -eq 0 ]; then
     export AROMA_DONE=1

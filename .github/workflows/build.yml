@@ -83,3 +83,69 @@ jobs:
             dist/AROMA-Next-Demo.zip
             out/bin/aroma_installer-arm64
             out/bin/aroma_installer-arm32
+
+  trigger-downstream:
+    name: Trigger Downstream aroma-next-action Rebuilds
+    needs: build
+    if: github.event_name != 'pull_request' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch workflows across aroma-next-action repos
+        env:
+          DISPATCH_TOKEN: ${{ secrets.DISPATCH_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if [ -z "$DISPATCH_TOKEN" ]; then
+            echo "DISPATCH_TOKEN secret not configured; skipping automatic cross-repo workflow_dispatch."
+            exit 0
+          fi
+          python3 - << 'PY'
+          import json, os, urllib.request
+
+          token = os.environ["DISPATCH_TOKEN"]
+          owner = os.environ["OWNER"]
+          tag = os.environ["RELEASE_TAG"]
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "AROMA-Next-Release-Dispatcher",
+          }
+
+          req = urllib.request.Request(f"https://api.github.com/users/{owner}/repos?per_page=100&sort=updated", headers=headers)
+          repos = json.loads(urllib.request.urlopen(req, timeout=20).read().decode())
+
+          for r in repos:
+              if r.get("archived"):
+                  continue
+              full = r["full_name"]
+              br = r["default_branch"]
+              try:
+                  wreq = urllib.request.Request(f"https://api.github.com/repos/{full}/contents/.github/workflows?ref={br}", headers=headers)
+                  wfs = json.loads(urllib.request.urlopen(wreq, timeout=15).read().decode())
+              except Exception:
+                  continue
+              if not isinstance(wfs, list):
+                  continue
+              for wf in wfs:
+                  name = wf.get("name", "")
+                  if not name.endswith((".yml", ".yaml")) or not wf.get("download_url"):
+                      continue
+                  try:
+                      txt = urllib.request.urlopen(wf["download_url"], timeout=15).read().decode("utf-8", "replace")
+                  except Exception:
+                      continue
+                  if "aroma-next-action" in txt and "workflow_dispatch" in txt:
+                      payload = json.dumps({"ref": br}).encode()
+                      dreq = urllib.request.Request(
+                          f"https://api.github.com/repos/{full}/actions/workflows/{name}/dispatches",
+                          data=payload,
+                          headers={**headers, "Content-Type": "application/json"},
+                          method="POST",
+                      )
+                      try:
+                          urllib.request.urlopen(dreq, timeout=15)
+                          print(f"[DISPATCHED] {full} ({br}) -> {name} for {tag}")
+                      except Exception as e:
+                          print(f"[WARN] Failed to dispatch {full}/{name}: {e}")
+          PY

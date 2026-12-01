@@ -2367,6 +2367,9 @@ Value * AROMA_VIEWBOX(const char * name, State * state, int argc, Expr * argv[])
   if ((aparse_backpos > 0) && (aparse_backpos > aparse_installpos)) {
     imgbtn(hWin, nPad, nY, nWidth, nHeight, aui_back_icon(), acfg()->text_back, 4, 5);
   }
+  else if (aparse_installpos > 0 && ani_log_has_install_log()) {
+    imgbtn(hWin, nPad, nY, nWidth, nHeight, NULL, "Save Logs", 4, 8);
+  }
   
   ACONTROLP nxtbtn = imgbtn(hWin, nPad + nWidth + nHeight, nY, nWidth, nHeight, aui_next_icon(), acfg()->text_next, 5, 6);
   ACONTROLP menubtn = imgbtn(hWin, nPad + nWidth, nY, nHeight, nHeight, aui_menu_icon(), NULL, 4, 200);
@@ -2441,6 +2444,14 @@ Value * AROMA_VIEWBOX(const char * name, State * state, int argc, Expr * argv[])
           aparse_backpos  = 0;
           aparse_isback   = 1;
           ondispatch      = 0;
+        }
+        break;
+
+      case 8: {
+          //-- SAVE / VIEW AUTO-SAVED INSTALL LOG ON POST-INSTALL SCREENS
+          if (aparse_installpos > 0 && ani_log_has_install_log()) {
+            ani_log_show_save_dialog(hWin);
+          }
         }
         break;
     }
@@ -2602,6 +2613,9 @@ Value * AROMA_TEXTBOX(const char * name, State * state, int argc, Expr * argv[])
   if ((aparse_backpos > 0) && (aparse_backpos > aparse_installpos)) {
     imgbtn(hWin, nPad, nY, nWidth, nHeight, aui_back_icon(), acfg()->text_back, 4, 5);
   }
+  else if (aparse_installpos > 0 && ani_log_has_install_log()) {
+    imgbtn(hWin, nPad, nY, nWidth, nHeight, NULL, "Save Logs", 4, 8);
+  }
   
   ACONTROLP nxtbtn = imgbtn(hWin, nPad + nWidth + nHeight, nY, nWidth, nHeight, aui_next_icon(), acfg()->text_next, 5, 6);
   ACONTROLP menubtn = imgbtn(hWin, nPad + nWidth, nY, nHeight, nHeight, aui_menu_icon(), NULL, 4, 200);
@@ -2658,6 +2672,14 @@ Value * AROMA_TEXTBOX(const char * name, State * state, int argc, Expr * argv[])
           aparse_backpos  = 0;
           aparse_isback   = 1;
           ondispatch      = 0;
+        }
+        break;
+
+      case 8: {
+          //-- SAVE / VIEW AUTO-SAVED INSTALL LOG ON POST-INSTALL SCREENS
+          if (aparse_installpos > 0 && ani_log_has_install_log()) {
+            ani_log_show_save_dialog(hWin);
+          }
         }
         break;
     }
@@ -2775,6 +2797,9 @@ Value * AROMA_CHECKOPT(const char * name, State * state, int argc, Expr * argv[]
   if ((aparse_backpos > 0) && (aparse_backpos > aparse_installpos)) {
     imgbtn(hWin, nPad, nY, nWidth, nHeight, aui_back_icon(), acfg()->text_back, 4, 5);
   }
+  else if (aparse_installpos > 0 && ani_log_has_install_log()) {
+    imgbtn(hWin, nPad, nY, nWidth, nHeight, NULL, "Save Logs", 4, 8);
+  }
   
   ACONTROLP nxtbtn = imgbtn(hWin, nPad + nWidth + nHeight, nY, nWidth, nHeight, aui_next_icon(), acfg()->text_next, 5, 6);
   ACONTROLP menubtn = imgbtn(hWin, nPad + nWidth, nY, nHeight, nHeight, aui_menu_icon(), NULL, 4, 200);
@@ -2880,6 +2905,14 @@ Value * AROMA_CHECKOPT(const char * name, State * state, int argc, Expr * argv[]
           aparse_backpos  = 0;
           aparse_isback   = 1;
           ondispatch      = 0;
+        }
+        break;
+
+      case 8: {
+          //-- SAVE / VIEW AUTO-SAVED INSTALL LOG ON POST-INSTALL SCREENS
+          if (aparse_installpos > 0 && ani_log_has_install_log()) {
+            ani_log_show_save_dialog(hWin);
+          }
         }
         break;
     }
@@ -3044,6 +3077,9 @@ Value * AROMA_CHECKBOX(const char * name, State * state, int argc, Expr * argv[]
   if ((aparse_backpos > 0) && (aparse_backpos > aparse_installpos)) {
     imgbtn(hWin, nPad, nY, nWidth, nHeight, aui_back_icon(), acfg()->text_back, 4, 5);
   }
+  else if (aparse_installpos > 0 && ani_log_has_install_log()) {
+    imgbtn(hWin, nPad, nY, nWidth, nHeight, NULL, "Save Logs", 4, 8);
+  }
   
   ACONTROLP nxtbtn = imgbtn(hWin, nPad + nWidth + nHeight, nY, nWidth, nHeight, aui_next_icon(), acfg()->text_next, 5, 6);
   ACONTROLP menubtn = imgbtn(hWin, nPad + nWidth, nY, nHeight, nHeight, aui_menu_icon(), NULL, 4, 200);
@@ -3117,6 +3153,14 @@ Value * AROMA_CHECKBOX(const char * name, State * state, int argc, Expr * argv[]
           aparse_backpos  = 0;
           aparse_isback   = 1;
           ondispatch      = 0;
+        }
+        break;
+
+      case 8: {
+          //-- SAVE / VIEW AUTO-SAVED INSTALL LOG ON POST-INSTALL SCREENS
+          if (aparse_installpos > 0 && ani_log_has_install_log()) {
+            ani_log_show_save_dialog(hWin);
+          }
         }
         break;
     }
@@ -3268,6 +3312,9 @@ Value * AROMA_SELECTBOX(const char * name, State * state, int argc, Expr * argv[
   if ((aparse_backpos > 0) && (aparse_backpos > aparse_installpos)) {
     imgbtn(hWin, nPad, nY, nWidth, nHeight, aui_back_icon(), acfg()->text_back, 4, 5);
   }
+  else if (aparse_installpos > 0 && ani_log_has_install_log()) {
+    imgbtn(hWin, nPad, nY, nWidth, nHeight, NULL, "Save Logs", 4, 8);
+  }
   
   ACONTROLP nxtbtn = imgbtn(hWin, nPad + nWidth + nHeight, nY, nWidth, nHeight, aui_next_icon(), acfg()->text_next, 5, 6);
   ACONTROLP menubtn = imgbtn(hWin, nPad + nWidth, nY, nHeight, nHeight, aui_menu_icon(), NULL, 4, 200);
@@ -3343,6 +3390,14 @@ Value * AROMA_SELECTBOX(const char * name, State * state, int argc, Expr * argv[
           aparse_backpos  = 0;
           aparse_isback   = 1;
           ondispatch      = 0;
+        }
+        break;
+
+      case 8: {
+          //-- SAVE / VIEW AUTO-SAVED INSTALL LOG ON POST-INSTALL SCREENS
+          if (aparse_installpos > 0 && ani_log_has_install_log()) {
+            ani_log_show_save_dialog(hWin);
+          }
         }
         break;
     }
@@ -3535,6 +3590,14 @@ Value * AROMA_MENUBOX(const char * name, State * state, int argc, Expr * argv[])
           aparse_backpos  = 0;
           aparse_isback   = 1;
           ondispatch      = 0;
+        }
+        break;
+
+      case 8: {
+          //-- SAVE / VIEW AUTO-SAVED INSTALL LOG ON POST-INSTALL SCREENS
+          if (aparse_installpos > 0 && ani_log_has_install_log()) {
+            ani_log_show_save_dialog(hWin);
+          }
         }
         break;
     }
@@ -4195,7 +4258,30 @@ Value * AROMA_EXEC(const char * name, State * state, int argc, Expr * argv[]) {
   fclose(fc);
   //-- Get Return Status
   waitpid(pid, &exec_status, 0);
-  snprintf(status_str, 16, "%i", WEXITSTATUS(exec_status));
+  int exec_rc = WIFEXITED(exec_status) ? WEXITSTATUS(exec_status) : -1;
+  snprintf(status_str, 16, "%i", exec_rc);
+
+  //-- Record exec command, exit status, and output in ANI session log
+  {
+    char cmdline[512];
+    size_t pos = (size_t) snprintf(cmdline, sizeof(cmdline), "%s(", name);
+    for (i = 0; i < argc && pos + 4 < sizeof(cmdline); i++) {
+      pos += (size_t) snprintf(cmdline + pos, sizeof(cmdline) - pos, "%s%s", (i > 0) ? " " : "", args2[i] ? args2[i] : "");
+    }
+    snprintf(cmdline + pos, sizeof(cmdline) - pos, ") -> exit %d", exec_rc);
+    ani_log_append_session("EXEC", cmdline);
+    char * ebuf = aui_getvar("exec_buffer");
+    if (ebuf && ebuf[0]) {
+      if (strlen(ebuf) <= 16384) {
+        ani_log_append_session("EXEC_OUT", ebuf);
+      }
+      else {
+        char trunc[512];
+        snprintf(trunc, sizeof(trunc), "%.450s\n... (truncated, %zu bytes total)", ebuf, strlen(ebuf));
+        ani_log_append_session("EXEC_OUT", trunc);
+      }
+    }
+  }
   for (i = 1; i < argc; i++) {
     free(arg_dups[i]);
   }
