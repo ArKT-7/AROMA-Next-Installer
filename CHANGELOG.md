@@ -14,6 +14,7 @@ All notable changes in **AROMA-Next-Installer** are documented per release below
   - Lets recovery-required operations (like live `super` / `RO2RW` writes or Custom ROMs) be configured comfortably in Android's Touch GUI (`BOOTMODE=1`), then stages `.handover.anipreset` + `.handover.zip` + `/cache/recovery/openrecoveryscript` and cleanly reboots (`setprop sys.powerctl reboot,recovery`) into TWRP / OrangeFox / PitchBlack / AERA Recovery.
   - On Recovery boot, `update-binary` automatically detects the one-shot handover preset, replays every choice unattended via `--preset`, cleans up the temporary handover files, and reboots back to Android!
 - **New Edify Environment Queries:** Added `ini_get("bootmode")` (`"1"` in booted Android, `"0"` in Recovery) and `ini_get("android_gui")` (`"1"` when Android `SurfaceControl` Touch GUI is active).
+- **Frame Mirror Close Marker (`src/libs/graph_drm.c`, `docs/FRAME-MIRROR.md`, PR #3 by `@jeanrivera`):** Zeroes the 24-byte `aroma_mirror_header` in `ag_drm_mirror_close()` before closing the mirror file so host-side screen recorders (e.g. AERA Recovery) cleanly fall back to their own UI after ANI's exit fade instead of staying stuck on a black frame.
 
 ---
 
