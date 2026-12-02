@@ -1278,7 +1278,17 @@ int ag_mirror_keep_parent(void) {
 
 static void ag_drm_mirror_close(void) {
   if (ag_drm_mirror_fd >= 0) { close(ag_drm_mirror_fd); ag_drm_mirror_fd = -1; }
-  if (ag_drm_mirror_frame_fd >= 0) { close(ag_drm_mirror_frame_fd); ag_drm_mirror_frame_fd = -1; }
+  if (ag_drm_mirror_frame_fd >= 0) {
+    /* Mark the file closed before releasing it. The last frames we published
+       are the exit fade, which ends on black; without this a reader keeps
+       treating that black frame as live and never returns to its own screen.
+       A zeroed header is invalid by definition, so readers fall back. */
+    struct aroma_mirror_header closed;
+    memset(&closed, 0, sizeof(closed));
+    (void) pwrite(ag_drm_mirror_frame_fd, &closed, sizeof(closed), 0);
+    close(ag_drm_mirror_frame_fd);
+    ag_drm_mirror_frame_fd = -1;
+  }
   if (ag_drm_mirror_buf != NULL) { free(ag_drm_mirror_buf); ag_drm_mirror_buf = NULL; }
   ag_drm_mirror_bytes = 0;
   ag_drm_mirror_seq = 0;
