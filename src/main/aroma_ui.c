@@ -22,6 +22,7 @@
  */
 
 #include <dirent.h>         //-- Directory Traversal for summary()
+#include <fcntl.h>          //-- O_RDONLY/O_WRONLY for handover_to_recovery()
 #include <sys/stat.h>       //-- Filesystem Stats
 #include <time.h>           //-- Clock for Top Status Bar
 #include "../edify/expr.h"  //-- Edify Parser
@@ -1803,6 +1804,12 @@ Value * AROMA_INI_GET(const char * name, State * state, int argc, Expr * argv[])
   }
   else if (strcmp(args[0], "volkey") == 0) {
     snprintf(retval, 128, "%s", a_volkey_mode() ? "1" : "0");
+  }
+  else if (strcmp(args[0], "android_gui") == 0) {
+    snprintf(retval, 128, "%s", (ag_backend() == 3) ? "1" : "0");
+  }
+  else if (strcmp(args[0], "bootmode") == 0) {
+    snprintf(retval, 128, "%s", (ag_backend() == 3 || ag_android_is_booted_env()) ? "1" : "0");
   }
   else if (strcmp(args[0], "accent") == 0) {
     snprintf(retval, 128, "%s", aui_get_user_accent());
@@ -5437,6 +5444,187 @@ Value * AROMA_REQUIRE_NETWORK(const char * name, State * state, int argc, Expr *
   }
 }
 
+/* Helper: copy file cleanly with 64 KB buffer + fsync */
+static byte ani_handover_copy_file(const char * src, const char * dst) {
+  int in_fd = open(src, O_RDONLY);
+  if (in_fd < 0) return 0;
+  int out_fd = open(dst, O_CREAT | O_WRONLY | O_TRUNC, 0644);
+  if (out_fd < 0) {
+    close(in_fd);
+    return 0;
+  }
+  unsigned char buf[65536];
+  byte ok = 1;
+  while (1) {
+    ssize_t r = read(in_fd, buf, sizeof(buf));
+    if (r < 0) { ok = 0; break; }
+    if (r == 0) break;
+    ssize_t off = 0;
+    while (off < r) {
+      ssize_t w = write(out_fd, buf + off, (size_t)(r - off));
+      if (w <= 0) { ok = 0; break; }
+      off += w;
+    }
+    if (!ok) break;
+  }
+  if (ok) fsync(out_fd);
+  close(out_fd);
+  close(in_fd);
+  if (!ok) unlink(dst);
+  return ok;
+}
+
+static void ani_handover_mkdir_p(const char * dir) {
+  char tmp[256];
+  snprintf(tmp, sizeof(tmp), "%s", dir);
+  size_t len = strlen(tmp);
+  size_t i;
+  for (i = 1; i < len; i++) {
+    if (tmp[i] == '/') {
+      tmp[i] = '\0';
+      mkdir(tmp, 0755);
+      tmp[i] = '/';
+    }
+  }
+  mkdir(tmp, 0755);
+}
+
+//*
+//* handover_to_recovery([title [, desc [, auto_reboot]]])
+//* Stages current wizard choices (.anipreset) + active ZIP + OpenRecoveryScript
+//* from Booted Android (BOOTMODE=1) and reboots into Custom Recovery for automatic
+//* unattended flashing. No-op returning "0" when already in Recovery (BOOTMODE=0).
+//*
+Value * AROMA_HANDOVER_TO_RECOVERY(const char * name, State * state, int argc, Expr * argv[]) {
+  if (argc > 3) {
+    return ErrorAbort(state, "%s() expects 0..3 args ([title [, desc [, auto_reboot]]]), got %d", name, argc);
+  }
+  /* Already in Custom Recovery (BOOTMODE=0): no handover needed */
+  if (ag_backend() != 3 && !ag_android_is_booted_env()) {
+    return StringValue(strdup("0"));
+  }
+
+  char title[128] = "Reboot to Custom Recovery";
+  char desc[512]  = "This operation requires Custom Recovery (TWRP / OrangeFox / AERA) to safely modify system partitions.";
+  byte auto_reboot = 1;
+  if (argc >= 1) {
+    _INITARGS();
+    if (args[0] && args[0][0]) snprintf(title, sizeof(title), "%s", args[0]);
+    if (argc >= 2 && args[1] && args[1][0]) snprintf(desc, sizeof(desc), "%s", args[1]);
+    if (argc >= 3 && args[2] && strcmp(args[2], "0") == 0) auto_reboot = 0;
+    _FREEARGS();
+  }
+
+  char body[1024];
+  snprintf(body, sizeof(body),
+           "%s\n\n"
+           "<b>Automatic Recovery Handover:</b>\n"
+           "• All options you just selected will be saved.\n"
+           "• Your phone will reboot into Custom Recovery and flash automatically via OpenRecoveryScript.\n"
+           "• If your device uses a lockscreen PIN, unlock once in Recovery — flashing starts right after!\n\n"
+           "<i>(Requires TWRP / OrangeFox / PitchBlack / AERA Recovery.)</i>",
+           desc);
+
+  byte confirmed = 0;
+  if (a_volkey_mode()) {
+    char * cargs[4] = { title, body, "@install", "Reboot & Flash" };
+    confirmed = avk_confirm(4, cargs);
+  }
+  else {
+    aui_ensure_ready();
+    confirmed = aw_confirm(NULL, title, body, "@install", "Reboot & Flash", "Cancel");
+  }
+  if (!confirmed) {
+    return StringValue(strdup("0"));
+  }
+
+  if (!a_volkey_mode()) {
+    ag_setbusy_withtext("Staging Recovery Handover...");
+  }
+
+  /* 1. Pick surviving storage dir for ZIP + preset */
+  const char * ani_dir = NULL;
+  if (access("/sdcard", W_OK) == 0) {
+    ani_handover_mkdir_p("/sdcard/ANI");
+    ani_dir = "/sdcard/ANI";
+  }
+  else if (access("/data/media/0", W_OK) == 0) {
+    ani_handover_mkdir_p("/data/media/0/ANI");
+    ani_dir = "/data/media/0/ANI";
+  }
+  if (!ani_dir) {
+    if (!a_volkey_mode()) {
+      aw_alert(NULL, "Handover Failed", "Could not access /sdcard/ANI to stage the flashable ZIP.", "@alert", NULL);
+    }
+    return StringValue(strdup("0"));
+  }
+
+  char staged_zip[256];
+  char staged_preset[256];
+  snprintf(staged_zip,    sizeof(staged_zip),    "%s/.handover.zip",       ani_dir);
+  snprintf(staged_preset, sizeof(staged_preset), "%s/.handover.anipreset", ani_dir);
+
+  /* 2. Copy active ZIP to surviving storage */
+  const char * src_zip = getArgv(1);
+  if (!src_zip || !src_zip[0] || !ani_handover_copy_file(src_zip, staged_zip)) {
+    if (!a_volkey_mode()) {
+      aw_alert(NULL, "Handover Failed", "Could not copy the active ZIP package to /sdcard/ANI/.handover.zip.", "@alert", NULL);
+    }
+    return StringValue(strdup("0"));
+  }
+
+  /* 3. Save all current wizard choices into .handover.anipreset */
+  if (ani_preset_save(staged_preset, NULL, 0) < 0) {
+    unlink(staged_zip);
+    if (!a_volkey_mode()) {
+      aw_alert(NULL, "Handover Failed", "Could not save your wizard selections to .handover.anipreset.", "@alert", NULL);
+    }
+    return StringValue(strdup("0"));
+  }
+
+  /* 4. Write OpenRecoveryScript + mirror preset to /cache/recovery (or /data/cache/recovery) */
+  const char * ors_dirs[] = { "/cache/recovery", "/data/cache/recovery", NULL };
+  byte ors_ok = 0;
+  int di;
+  for (di = 0; ors_dirs[di] != NULL; di++) {
+    ani_handover_mkdir_p(ors_dirs[di]);
+    char ors_path[256], cp_preset[256];
+    snprintf(ors_path,  sizeof(ors_path),  "%s/openrecoveryscript",   ors_dirs[di]);
+    snprintf(cp_preset, sizeof(cp_preset), "%s/ani_handover.anipreset", ors_dirs[di]);
+    (void) ani_handover_copy_file(staged_preset, cp_preset);
+
+    FILE * fp = fopen(ors_path, "wb");
+    if (fp) {
+      fprintf(fp, "install /sdcard/ANI/.handover.zip\n");
+      if (auto_reboot) {
+        fprintf(fp, "reboot system\n");
+      }
+      fflush(fp);
+      fsync(fileno(fp));
+      fclose(fp);
+      chmod(ors_path, 0644);
+      ors_ok = 1;
+      break;
+    }
+  }
+
+  if (!ors_ok) {
+    unlink(staged_zip);
+    unlink(staged_preset);
+    if (!a_volkey_mode()) {
+      aw_alert(NULL, "Handover Failed", "Could not write /cache/recovery/openrecoveryscript.", "@alert", NULL);
+    }
+    return StringValue(strdup("0"));
+  }
+
+  sync();
+  if (!a_volkey_mode()) {
+    ani_audio_play("done");
+  }
+  a_reboot(1, "recovery");
+  return StringValue(strdup("1"));
+}
+
 //*
 //* filemanager
 //*
@@ -5536,6 +5724,7 @@ void RegisterAroma() {
   RegisterFunction("sound",         AROMA_SOUND);         //-- OPTIONAL NON-BLOCKING UI SOUND
   RegisterFunction("net_status",    AROMA_NET_STATUS);    //-- PROBE NETWORK / USB-C LAN STATUS
   RegisterFunction("require_network", AROMA_REQUIRE_NETWORK); //-- REQUIRE ONLINE (USB-C LAN OR BOOTMODE=1)
+  RegisterFunction("handover_to_recovery", AROMA_HANDOVER_TO_RECOVERY); //-- STAGE PRESET + ORS & REBOOT TO RECOVERY
   RegisterFunction("live_appearance", AROMA_LIVE_APPEARANCE); //-- STAY-OPEN LIVE THEME/ACCENT/FONT/TRANSITION PICKER
   //-- INSTALL UI
   RegisterFunction("install",       AROMA_INSTALL);       //-- START INSTALLATION PROCCESS

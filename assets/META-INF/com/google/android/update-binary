@@ -113,12 +113,36 @@ if [ "$BOOTMODE" = "true" ]; then
   run_fallback_installer "$1" "$2" "$3"
 fi
 
-# Custom Recovery (BOOTMODE=0): Launch full Touch GUI
+# Custom Recovery (BOOTMODE=0): Check for pending Android -> Recovery Handover preset first
 extract_aroma_bin
 
 if [ -z "$BIN_PATH" ] || [ ! -x "$BIN_PATH" ]; then
   ui_print "! No compatible AROMA-Next binary for arch: $ARCH"
   run_fallback_installer "$1" "$2" "$3"
+fi
+
+HANDOVER_PRESET=""
+for hp in \
+  /cache/recovery/ani_handover.anipreset \
+  /data/cache/recovery/ani_handover.anipreset \
+  /sdcard/ANI/.handover.anipreset \
+  /data/media/0/ANI/.handover.anipreset; do
+  if [ -f "$hp" ]; then
+    cp -f "$hp" "$TMPDIR/handover.anipreset" 2>/dev/null && HANDOVER_PRESET="$TMPDIR/handover.anipreset"
+    break
+  fi
+done
+
+if [ -n "$HANDOVER_PRESET" ] && [ -f "$HANDOVER_PRESET" ]; then
+  # Clear one-shot handover files immediately so a failed flash never loops
+  rm -f /cache/recovery/ani_handover.anipreset /data/cache/recovery/ani_handover.anipreset \
+        /sdcard/ANI/.handover.anipreset /data/media/0/ANI/.handover.anipreset 2>/dev/null || true
+  ui_print "- AROMA-Next: Recovery Handover detected!"
+  ui_print "- Replaying your Android Touch GUI selections automatically..."
+  "$BIN_PATH" --preset "$HANDOVER_PRESET" "$1" "$2" "$3"
+  RC=$?
+  rm -f /sdcard/ANI/.handover.zip /data/media/0/ANI/.handover.zip 2>/dev/null || true
+  exit "$RC"
 fi
 
 "$BIN_PATH" "$1" "$2" "$3"

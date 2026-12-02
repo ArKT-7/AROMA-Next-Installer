@@ -4,6 +4,19 @@ All notable changes in **AROMA-Next-Installer** are documented per release below
 
 ---
 
+## [V26.12-RC4] — 2026-12-02
+
+### 🚀 Universal Root-App Launching & Automatic 1-Tap Recovery Handover
+- **Every ANI ZIP Now Launches Directly Inside Magisk, KernelSU & APatch Manager:**
+  - Added self-cleaning `module.prop` + `SKIPUNZIP=1` `customize.sh` Universal Root-App Bridge to **`AROMA-Next-Demo.zip`** and **`AROMA-Next-Filemanager.zip`** (and automatically injected into all `anykernel3` & `installer` projects via **`Miustone/aroma-next-action@v1` `v1.0.5`**!).
+  - Flash **custom kernels (`AnyKernel3`), `ANI-Root-AIO`, `ANI-DFE-RO2RW`, `AROMA-Next-Demo.zip`, and `AROMA-Next-Filemanager.zip`** straight from Magisk / KernelSU / APatch Manager with full 60–120Hz Touch GUI + Stereo Speaker Audio — zero extra kernel-flasher app needed and zero stub modules left behind!
+- **New Native Edify `handover_to_recovery([title [, desc [, auto_reboot]]])` (`src/main/aroma_ui.c`, `src/main/aroma.c`, `assets/.../update-binary`):**
+  - Lets recovery-required operations (like live `super` / `RO2RW` writes or Custom ROMs) be configured comfortably in Android's Touch GUI (`BOOTMODE=1`), then stages `.handover.anipreset` + `.handover.zip` + `/cache/recovery/openrecoveryscript` and cleanly reboots (`setprop sys.powerctl reboot,recovery`) into TWRP / OrangeFox / PitchBlack / AERA Recovery.
+  - On Recovery boot, `update-binary` automatically detects the one-shot handover preset, replays every choice unattended via `--preset`, cleans up the temporary handover files, and reboots back to Android!
+- **New Edify Environment Queries:** Added `ini_get("bootmode")` (`"1"` in booted Android, `"0"` in Recovery) and `ini_get("android_gui")` (`"1"` when Android `SurfaceControl` Touch GUI is active).
+
+---
+
 ## [V26.12-RC3] — 2026-12-02
 
 ### 🚀 Breakthrough Feature: Full Native Touch GUI + Stereo Speaker Audio Inside Booted Android (`BOOTMODE=1` — Magisk / KernelSU / APatch!)

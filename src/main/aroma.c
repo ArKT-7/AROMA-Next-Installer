@@ -209,18 +209,37 @@ FILE * apipe() {
 //*
 void a_check_reboot() {
   if (reboot_opt != 0) {
-    fprintf(apipe(), "ui_print\n");
-    
-    if (strcmp(reboot_type, "") == 0) {
-      fprintf(apipe(), "ui_print Rebooting...\n");
+    if (a_plain_output()) {
+      avk_printf(strcmp(reboot_type, "") == 0 ? "Rebooting..." : "Rebooting (%s)...", reboot_type);
     }
     else {
-      fprintf(apipe(), "ui_print Rebooting (%s)...\n", reboot_type);
+      fprintf(apipe(), "ui_print\n");
+      if (strcmp(reboot_type, "") == 0) {
+        fprintf(apipe(), "ui_print Rebooting...\n");
+      }
+      else {
+        fprintf(apipe(), "ui_print Rebooting (%s)...\n", reboot_type);
+      }
+      fprintf(apipe(), "ui_print\n");
     }
-    
-    fprintf(apipe(), "ui_print\n");
-    usleep(2000000);
-    
+
+    sync();
+    if (ag_android_is_booted_env()) {
+      /* Clean Android reboot via init sys.powerctl so /data & /sdcard unmount cleanly */
+      char cmd[128];
+      if (strcmp(reboot_type, "") == 0) {
+        snprintf(cmd, sizeof(cmd), "/system/bin/setprop sys.powerctl reboot");
+      }
+      else {
+        snprintf(cmd, sizeof(cmd), "/system/bin/setprop sys.powerctl reboot,%s", reboot_type);
+      }
+      (void) system(cmd);
+      usleep(2000000);
+    }
+    else {
+      usleep(2000000);
+    }
+
     if (strcmp(reboot_type, "") == 0) {
       reboot(RB_AUTOBOOT);
     }
@@ -507,6 +526,9 @@ run_volkey_fallback:
   if (a_config_only_mode()) {
     if (ani_log_last_path()[0] == '\0') {
       ani_log_auto_save(retval, 1);
+    }
+    if (reboot_opt != 0) {
+      a_check_reboot();
     }
   }
   else {

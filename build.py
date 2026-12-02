@@ -24,7 +24,7 @@ ANI_REGISTERED_FUNCS = {
     "zipexec", "resexec", "run_program", "exec", "anisplash", "splash", "checkbox",
     "form", "selectbox", "textbox", "viewbox", "checkviewbox", "agreebox", "menubox",
     "slider", "inputbox", "summary", "preset_save", "preset_load", "sound",
-    "net_status", "require_network", "live_appearance", "install", "filemanager",
+    "net_status", "require_network", "handover_to_recovery", "live_appearance", "install", "filemanager",
     "alert", "textdialog", "confirm", "getdisksize", "getdiskfree", "getdiskusedpercent",
     "cmp", "cal", "iif", "exit", "pleasewait", "reboot", "back", "goto", "gotolabel",
     "include", "eval",
