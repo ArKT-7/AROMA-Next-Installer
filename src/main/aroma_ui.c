@@ -710,6 +710,13 @@ byte aroma_theme_update() {
 //* Redraw Window Background
 //*
 void aui_redraw() {
+  if (aui_bg.w != agw() || aui_bg.h != agh()) {
+    ag_ccanvas(&aui_bg);
+    ag_ccanvas(&aui_win_bg);
+    ag_canvas(&aui_bg, agw(), agh());
+    ag_canvas(&aui_win_bg, agw(), agh());
+    aui_isbgredraw = 1;
+  }
   if (!aui_isbgredraw) {
     return;
   }

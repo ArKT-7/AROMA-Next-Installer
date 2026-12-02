@@ -118,9 +118,9 @@ byte aipInit() {
   _aip = (AINPUTP) malloc(sizeof(AINPUT));
   /* Cleanup */
   memset(_aip, 0, sizeof(AINPUT));
-  /* Set Screen Information */
-  _aip->screen_width    = agw();
-  _aip->screen_height   = agh();
+  /* Set Physical Panel Dimensions (touch sensor maps 1:1 to physical panel) */
+  _aip->screen_width    = ag_phys_w();
+  _aip->screen_height   = ag_phys_h();
   // _aip->touch_last_tick = aTick();
   _aip->touch_last_x    = 0;
   _aip->touch_last_y    = 0;

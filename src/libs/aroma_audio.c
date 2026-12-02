@@ -38,6 +38,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <time.h>
 #include <unistd.h>
 #include <sound/asound.h>
 #include "../aroma.h"
@@ -227,15 +228,22 @@ static int ani_mixer_enable_speaker(int card) {
   return tweaked;
 }
 
-/* ---- Cached PCM Device Probe ---- */
+/* ---- Cached PCM Device Probe (with USB-C Audio Hotplug Re-Probing) ---- */
 static pthread_mutex_t ani_audio_probe_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t ani_audio_play_lock  = PTHREAD_MUTEX_INITIALIZER;
 static int  ani_audio_probed = 0;
 static byte ani_audio_avail  = 0;
+static long long ani_audio_last_probe_ms = 0;
 static int  ani_audio_card   = 0;
 static char ani_audio_dev[64] = "";
 static unsigned int ani_audio_rate = 48000;
 static unsigned int ani_audio_channels = 2;
+
+static long long ani_audio_now_ms(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return ((long long) ts.tv_sec * 1000LL) + ((long long) ts.tv_nsec / 1000000LL);
+}
 
 static int ani_pcm_configure(int fd, unsigned int req_rate, unsigned int req_ch,
                              unsigned int * out_rate, unsigned int * out_ch,
@@ -280,16 +288,21 @@ static int ani_pcm_configure(int fd, unsigned int req_rate, unsigned int req_ch,
   return 0;
 }
 
-static void ani_audio_probe_locked(void) {
-  if (ani_audio_probed) return;
+static void ani_audio_probe_locked(byte force_reprobe) {
+  if (ani_audio_avail && !force_reprobe) return;
+  long long now = ani_audio_now_ms();
+  if (ani_audio_probed && !force_reprobe && (now - ani_audio_last_probe_ms) < 2000LL) {
+    return;
+  }
   ani_audio_probed = 1;
+  ani_audio_last_probe_ms = now;
   ani_audio_avail  = 0;
 
   static const unsigned int rates[] = { 48000, 44100 };
   static const unsigned int chans[] = { 2, 1 };
 
   int card, dev;
-  for (card = 0; card < 3; card++) {
+  for (card = 0; card < 4; card++) {
     for (dev = 0; dev < 8; dev++) {
       char path[64];
       snprintf(path, sizeof(path), "/dev/snd/pcmC%dD%dp", card, dev);
@@ -321,7 +334,15 @@ static void ani_audio_probe_locked(void) {
 
 byte ani_audio_available(void) {
   pthread_mutex_lock(&ani_audio_probe_lock);
-  ani_audio_probe_locked();
+  ani_audio_probe_locked(0);
+  byte ok = ani_audio_avail;
+  pthread_mutex_unlock(&ani_audio_probe_lock);
+  return ok;
+}
+
+byte ani_audio_reprobe_now(void) {
+  pthread_mutex_lock(&ani_audio_probe_lock);
+  ani_audio_probe_locked(1);
   byte ok = ani_audio_avail;
   pthread_mutex_unlock(&ani_audio_probe_lock);
   return ok;

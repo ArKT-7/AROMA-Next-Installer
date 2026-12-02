@@ -1050,9 +1050,10 @@ CANVAS * aw_maskparent() {
 void aw_unmuteparent(AWINDOWP win, CANVAS * p) {
   if (win == NULL) {
     if (p != NULL) {
-      ag_draw(NULL, p, 0, 0);
-      //ag_sync_fade(acfg_var.fadeframes);
-      ag_sync();
+      if (p->w == agw() && p->h == agh()) {
+        ag_draw(NULL, p, 0, 0);
+        ag_sync();
+      }
       ag_ccanvas(p);
       free(p);
     }
@@ -1064,9 +1065,10 @@ void aw_unmuteparent(AWINDOWP win, CANVAS * p) {
     }
     
     win->isActived = 1;
-    ag_draw(NULL, &win->c, 0, 0);
-    //ag_sync_fade(acfg_var.fadeframes);
-    ag_sync();
+    if (win->c.w == agw() && win->c.h == agh()) {
+      ag_draw(NULL, &win->c, 0, 0);
+      ag_sync();
+    }
   }
 }
 void aw_unmaskparent(AWINDOWP win, CANVAS * p, CANVAS * maskc, int x, int y, int w, int h) {
@@ -2521,11 +2523,13 @@ static void aw_apply_sound_pack_cb(int pick, void * ctx) {
   const char ** ids = (const char **) ctx;
   ani_settings_set_sound_pack(ids[pick]);
   if (strcmp(ids[pick], "silent") != 0) {
+    ani_audio_reprobe_now();
     ani_audio_preview_pack(ids[pick]);
   }
 }
 
 static byte aw_sound_pack_dialog(AWINDOWP parent) {
+  byte audio_ok = ani_audio_reprobe_now();
   static const struct {
     const char * id;
     const char * title;
@@ -2559,7 +2563,9 @@ static byte aw_sound_pack_dialog(AWINDOWP parent) {
     avail_descs[cnt]  = packs[i].desc;
     cnt++;
   }
-  return aw_live_picker_loop(parent, "Sound Pack (Tap to Preview)", avail_titles, avail_descs, cnt, active_idx, 52, aw_apply_sound_pack_cb, (void *) avail_ids);
+  const char * hdr = audio_ok ? "Sound Pack (Tap to Preview)"
+                              : "Sound Pack (Plug USB-C Audio / No Card)";
+  return aw_live_picker_loop(parent, hdr, avail_titles, avail_descs, cnt, active_idx, 52, aw_apply_sound_pack_cb, (void *) avail_ids);
 }
 
 static void aw_draw_bottom_sheet_bg(CANVAS * cv, int winX, int winY, int winW, int winH) {
@@ -2724,18 +2730,20 @@ static byte aw_themes_submenu(AWINDOWP parent) {
 
     byte has_bl  = ani_brightness_available();
     byte has_hap = ani_haptics_available();
-    byte has_snd = ani_audio_available();
-    int item_cnt = 6 + (has_bl ? 1 : 0) + (has_hap ? 1 : 0) + (has_snd ? 1 : 0);
+    byte has_snd = ani_audio_reprobe_now();
+    int item_cnt = 7 + (has_bl ? 1 : 0) + (has_hap ? 1 : 0);
     int btnH   = agdp() * 20;
     int pad    = aui_is_m3() ? (agdp() * 5) : (agdp() * 2);
     int topPad = aui_is_m3() ? (agdp() * 10) : (agdp() * 2);
     int vpad   = aui_is_m3() ? (agdp() * 3) : (agdp() * 1);
     int winH   = topPad + ((btnH + vpad) * item_cnt) + pad;
-    if (winH > agh() - (agdp() * 16)) {
-      /* Compact vertical spacing on short screens when all hardware toggles are present */
-      btnH = agdp() * 17;
-      vpad = agdp() * 2;
-      winH = topPad + ((btnH + vpad) * item_cnt) + pad;
+    if (winH > agh() - (agdp() * 10)) {
+      /* Compact vertical spacing in Landscape / short screens */
+      topPad = agdp() * 5;
+      pad    = agdp() * 3;
+      vpad   = agdp() * 2;
+      btnH   = max((agh() - topPad - pad - (vpad * item_cnt) - (agdp() * 8)) / item_cnt, agdp() * 12);
+      winH   = topPad + ((btnH + vpad) * item_cnt) + pad;
     }
     int winW   = agw();
     int winX   = 0;
@@ -2751,14 +2759,20 @@ static byte aw_themes_submenu(AWINDOWP parent) {
 
     char lbl_theme[96], lbl_accent[96], lbl_font[96], lbl_tr[96], lbl_bl[96];
     char lbl_hap[96], lbl_snd[96], lbl_rot[96];
+    int cur_rot = ani_settings_get_touch_rot();
+    const char * rot_name = (cur_rot == 90) ? "90 deg (Landscape)"
+                          : (cur_rot == 180) ? "180 deg (Inverted)"
+                          : (cur_rot == 270) ? "270 deg (Landscape R)"
+                          : "0 deg (Portrait)";
     snprintf(lbl_theme,  sizeof(lbl_theme),  "Theme: %s",          aw_theme_display_name(acfg_var.themename));
     snprintf(lbl_accent, sizeof(lbl_accent), "Accent Color: %s",   aw_accent_display_name(aui_get_user_accent()));
     snprintf(lbl_font,   sizeof(lbl_font),   "Font: %s",           aw_font_display_name(aui_get_user_font()));
     snprintf(lbl_tr,     sizeof(lbl_tr),     "Transition: %s",     aw_transition_display_name(aui_get_user_transition()));
     snprintf(lbl_bl,     sizeof(lbl_bl),     "Brightness: %d%%",   ani_brightness_get_pct());
     snprintf(lbl_hap,    sizeof(lbl_hap),    "Haptics: %s",        ani_settings_get_haptics() ? "ON" : "OFF");
-    snprintf(lbl_snd,    sizeof(lbl_snd),    "Sound Pack: %s",     aw_sound_pack_display_name());
-    snprintf(lbl_rot,    sizeof(lbl_rot),    "Touch Rotation: %d deg", ani_settings_get_touch_rot());
+    snprintf(lbl_snd,    sizeof(lbl_snd),    has_snd ? "Sound Pack: %s" : "Sound Pack: %s (No Card)",
+             aw_sound_pack_display_name());
+    snprintf(lbl_rot,    sizeof(lbl_rot),    "Screen Rotation: %s", rot_name);
 
     AWINDOWP hWin = aw(&alertbg);
     int row = 0;
@@ -2772,9 +2786,7 @@ static byte aw_themes_submenu(AWINDOWP parent) {
     if (has_hap) {
       acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_hap,  0, 21);
     }
-    if (has_snd) {
-      acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_snd,  0, 22);
-    }
+    acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_snd,    0, 22);
     acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_rot,    0, 23);
     ACONTROLP backbtn = acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, "Done", 0, 5);
     aw_show_ex(hWin, 1, winY - 1, backbtn);
@@ -2828,6 +2840,8 @@ static byte aw_themes_submenu(AWINDOWP parent) {
       ani_settings_cycle_touch_rot();
       vibrate(15);
       ani_audio_play("tap");
+      any_changed = 1;
+      keep_hub = 0; /* Immediately redraw active wizard/ANF screen in new orientation! */
     }
     else {
       keep_hub = 0;

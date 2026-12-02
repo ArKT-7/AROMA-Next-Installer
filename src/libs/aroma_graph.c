@@ -142,6 +142,7 @@ static const byte dither_tresshold_b[64]={
 };
 */
 static int colorspace_positions[4] = {0, 0, 0, 0};
+static int ag_rot = 0; /* Full screen rotation: 0, 90, 180, 270 deg clockwise */
 int * ag_getcolorspace() {
   return colorspace_positions;
 }
@@ -512,6 +513,11 @@ byte ag_init() {
 
   ag_canvas(&ag_recovery, ag_c.w, ag_c.h);
   ag_draw(&ag_recovery, &ag_c, 0, 0);
+  if (ag_rot != 0) {
+    ag_c.w = agw();
+    ag_c.h = agh();
+    ag_blank(&ag_c);
+  }
   //-- Refresh Draw Lock Thread
   ag_isrun = 1;
   pthread_create(&ag_pthread, NULL, ag_thread, NULL);
@@ -729,6 +735,9 @@ byte ag_draw_opa(
 //-- RELEASE AMARULLZ GRAPHIC
 void ag_close() {
   if (ag_display_backend != 0) {
+    if (ag_rot != 0) {
+      ag_set_rotation(0);
+    }
     int fadesz = acfg()->fadeframes;
     
     if (fadesz > 0) {
@@ -908,11 +917,11 @@ void ag_copybusy(char * wait) {
   
   if (ag_32 == 1) {
     int x, y;
-    
-    for (y = 0; y < ag_fbv.yres; y++) {
-      int yp = y * ag_fbv.xres;
-      
-      for (x = 0; x < ag_fbv.xres; x++) {
+    int lw = agw();
+    int lh = agh();
+    for (y = 0; y < lh; y++) {
+      int yp = y * lw;
+      for (x = 0; x < lw; x++) {
         int xy  = yp + x;
         color c = tmpc.data[xy];
         ag_bz32[xy] = ag_rgb32(ag_r(c), ag_g(c), ag_b(c));
@@ -975,9 +984,14 @@ void ag_busyprogress() {
         alp = min(alp, 255);
         
         for (y = bs_y; y < bs_y + bs_h; y++) {
-          int yp = y * ag_fbv.xres;
-          int xy  = yp + x;
-          int dxy = (ag_fbf.line_length * y) + (x * agclp);
+          int px = x, py = y;
+          int pw = (int) ag_fbv.xres;
+          int ph = (int) ag_fbv.yres;
+          if (ag_rot == 90)       { px = pw - 1 - y; py = x; }
+          else if (ag_rot == 180) { px = pw - 1 - x; py = ph - 1 - y; }
+          else if (ag_rot == 270) { px = y;          py = ph - 1 - x; }
+          if (px < 0 || px >= pw || py < 0 || py >= ph) continue;
+          int dxy = (ag_fbf.line_length * py) + (px * agclp);
           byte * dst = ag_target_fb32();
           if (dst != NULL) {
             *((dword *) (dst + dxy)) =
@@ -1036,28 +1050,76 @@ static void ag32canvas_to_fb(const word * src) {
   if (dst == NULL || src == NULL) {
     return;
   }
-  int y;
+  int pw = (int) ag_fbv.xres;
+  int ph = (int) ag_fbv.yres;
+  int rsh = colorspace_positions[0];
+  int gsh = colorspace_positions[1];
+  int bsh = colorspace_positions[2];
+  dword alpha_mask = (0xffu << colorspace_positions[3]);
+
+  if (ag_rot == 0) {
+    int y;
 #ifdef __ARM_NEON__
-  for (y = 0; y < (int) ag_fbv.yres; y++) {
-    int yp = y * (int) ag_fbv.xres;
-    int yd = (int) (ag_fbf.line_length * y);
-    aBlt32_neon((int) ag_fbv.xres, (dword *) (dst + yd), src + yp, 1);
-  }
+    for (y = 0; y < ph; y++) {
+      int yp = y * pw;
+      int yd = (int) (ag_fbf.line_length * y);
+      aBlt32_neon(pw, (dword *) (dst + yd), src + yp, 1);
+    }
 #else
-  int x;
-  for (y = 0; y < (int) ag_fbv.yres; y++) {
-    int yp = y * (int) ag_fbv.xres;
-    int yd = (int) (ag_fbf.line_length * y);
-    for (x = 0; x < (int) ag_fbv.xres; x++) {
-      color c = src[yp + x];
-      *((dword *) (dst + yd + (x * agclp))) =
-        (ag_r(c) << colorspace_positions[0]) |
-        (ag_g(c) << colorspace_positions[1]) |
-        (ag_b(c) << colorspace_positions[2]) |
-        (0xffu << colorspace_positions[3]);
+    int x;
+    for (y = 0; y < ph; y++) {
+      int yp = y * pw;
+      int yd = (int) (ag_fbf.line_length * y);
+      for (x = 0; x < pw; x++) {
+        color c = src[yp + x];
+        *((dword *) (dst + yd + (x * agclp))) =
+          (ag_r(c) << rsh) | (ag_g(c) << gsh) | (ag_b(c) << bsh) | alpha_mask;
+      }
+    }
+#endif
+    return;
+  }
+
+  /* Full-screen rotated blit (90 / 180 / 270 deg clockwise) */
+  int lw = agw();
+  int lh = agh();
+  int stride = (int) ag_fbf.line_length;
+  int lx, ly;
+  if (ag_rot == 90) {
+    for (ly = 0; ly < lh; ly++) {
+      const word * srow = src + (ly * lw);
+      int px = pw - 1 - ly;
+      byte * dcol = dst + (px * agclp);
+      for (lx = 0; lx < lw; lx++) {
+        color c = srow[lx];
+        *((dword *) (dcol + (lx * stride))) =
+          (ag_r(c) << rsh) | (ag_g(c) << gsh) | (ag_b(c) << bsh) | alpha_mask;
+      }
     }
   }
-#endif
+  else if (ag_rot == 180) {
+    for (ly = 0; ly < lh; ly++) {
+      const word * srow = src + (ly * lw);
+      byte * drow = dst + ((ph - 1 - ly) * stride);
+      for (lx = 0; lx < lw; lx++) {
+        color c = srow[lx];
+        *((dword *) (drow + ((pw - 1 - lx) * agclp))) =
+          (ag_r(c) << rsh) | (ag_g(c) << gsh) | (ag_b(c) << bsh) | alpha_mask;
+      }
+    }
+  }
+  else { /* 270 deg clockwise */
+    for (ly = 0; ly < lh; ly++) {
+      const word * srow = src + (ly * lw);
+      int px = ly;
+      byte * dcol = dst + (px * agclp);
+      for (lx = 0; lx < lw; lx++) {
+        color c = srow[lx];
+        *((dword *) (dcol + ((ph - 1 - lx) * stride))) =
+          (ag_r(c) << rsh) | (ag_g(c) << gsh) | (ag_b(c) << bsh) | alpha_mask;
+      }
+    }
+  }
 }
 
 void ag32fbufcopy(dword * bfbz) {
@@ -1065,34 +1127,52 @@ void ag32fbufcopy(dword * bfbz) {
   if (dst == NULL || bfbz == NULL) {
     return;
   }
-  int x, y;
+  int pw = (int) ag_fbv.xres;
+  int ph = (int) ag_fbv.yres;
+  int rsh = colorspace_positions[0];
+  int gsh = colorspace_positions[1];
+  int bsh = colorspace_positions[2];
+  dword alpha_mask = (0xffu << colorspace_positions[3]);
+
+  if (ag_rot == 0) {
+    int y;
 #ifdef __ARM_NEON__
-  
-  for (y = 0; y < ag_fbv.yres; y++) {
-    int yp = y * ag_fbv.xres;
-    int yd = (ag_fbf.line_length * y);
-    aMemcpyColorPos_neon(
-      (dword *) (dst + yd),
-      (dword *) bfbz + yp, ag_fbv.xres, 0);
-  }
-  
+    for (y = 0; y < ph; y++) {
+      int yp = y * pw;
+      int yd = (ag_fbf.line_length * y);
+      aMemcpyColorPos_neon((dword *) (dst + yd), (dword *) bfbz + yp, pw, 0);
+    }
 #else
-  
-  for (y = 0; y < ag_fbv.yres; y++) {
-    int yp = y * ag_fbv.xres;
-    int yd = (ag_fbf.line_length * y);
-  
-    for (x = 0; x < ag_fbv.xres; x++) {
-      int xy = yp + x;
-      *((dword *) (dst + yd + (x * agclp))) =
-        (ag_r32(bfbz[xy]) << colorspace_positions[0]) |
-        (ag_g32(bfbz[xy]) << colorspace_positions[1]) |
-        (ag_b32(bfbz[xy]) << colorspace_positions[2]) |
-        (0xffu << colorspace_positions[3]);
+    int x;
+    for (y = 0; y < ph; y++) {
+      int yp = y * pw;
+      int yd = (ag_fbf.line_length * y);
+      for (x = 0; x < pw; x++) {
+        int xy = yp + x;
+        *((dword *) (dst + yd + (x * agclp))) =
+          (ag_r32(bfbz[xy]) << rsh) | (ag_g32(bfbz[xy]) << gsh) | (ag_b32(bfbz[xy]) << bsh) | alpha_mask;
+      }
+    }
+#endif
+    return;
+  }
+
+  int lw = agw();
+  int lh = agh();
+  int stride = (int) ag_fbf.line_length;
+  int lx, ly;
+  for (ly = 0; ly < lh; ly++) {
+    const dword * srow = bfbz + (ly * lw);
+    for (lx = 0; lx < lw; lx++) {
+      int px = lx, py = ly;
+      if (ag_rot == 90)       { px = pw - 1 - ly; py = lx; }
+      else if (ag_rot == 180) { px = pw - 1 - lx; py = ph - 1 - ly; }
+      else                    { px = ly;          py = ph - 1 - lx; }
+      dword v = srow[lx];
+      *((dword *) (dst + (py * stride) + (px * agclp))) =
+        (ag_r32(v) << rsh) | (ag_g32(v) << gsh) | (ag_b32(v) << bsh) | alpha_mask;
     }
   }
-  
-#endif
 }
 void ag16fbufcopy(word * bfbz) {
   int x, y;
@@ -1541,14 +1621,46 @@ void ag_blank(CANVAS * c) {
   memset(c->data, 0, c->sz);
 }
 
-//-- Width
-int agw() {
-  return ag_fbv.xres;
+//-- Physical Panel Dimensions
+int ag_phys_w() {
+  return (int) ag_fbv.xres;
+}
+int ag_phys_h() {
+  return (int) ag_fbv.yres;
 }
 
-//-- Height
+//-- Full-Screen Rotation (0, 90, 180, 270 deg clockwise)
+int ag_get_rotation(void) {
+  return ag_rot;
+}
+void ag_set_rotation(int deg) {
+  deg = ((deg % 360) + 360) % 360;
+  if (deg != 0 && deg != 90 && deg != 180 && deg != 270) deg = 0;
+  if (deg == ag_rot) return;
+
+  ag_refreshlock = 1;
+  ag_isbusy = 0;
+  ag_caret[2] = 0;
+  ag_rot = deg;
+  if (ag_display_backend != 0 && ag_c.data != NULL) {
+    ag_c.w = agw();
+    ag_c.h = agh();
+    memset(ag_c.data, 0, (size_t) ag_c.sz);
+    if (ag_prev16 != NULL) {
+      memset(ag_prev16, 0, (size_t) ag_c.sz);
+    }
+  }
+  ag_refreshlock = 0;
+}
+
+//-- Logical Width (rotation-aware)
+int agw() {
+  return (ag_rot == 90 || ag_rot == 270) ? (int) ag_fbv.yres : (int) ag_fbv.xres;
+}
+
+//-- Logical Height (rotation-aware)
 int agh() {
-  return ag_fbv.yres;
+  return (ag_rot == 90 || ag_rot == 270) ? (int) ag_fbv.xres : (int) ag_fbv.yres;
 }
 
 int agdp() {

@@ -468,29 +468,31 @@ void ui_clear_key_queue() {
   }
 }
 
-/* ---- Touch Coordinate Rotation Override (0 / 90 / 180 / 270 deg) ---------- */
+/* ---- Full-Screen Touch Coordinate Mapping (Physical Panel -> Logical Rotated Canvas) ---- */
 static void ev_apply_touch_rot(int * x, int * y) {
   int rot = ani_settings_get_touch_rot();
   if (rot == 0) return;
-  int w = agw();
-  int h = agh();
-  if (w <= 1 || h <= 1) return;
+  int pw = ag_phys_w();
+  int ph = ag_phys_h();
+  if (pw <= 1 || ph <= 1) return;
   int rx = *x;
   int ry = *y;
   if (rx < 0) rx = 0;
-  if (rx >= w) rx = w - 1;
+  if (rx >= pw) rx = pw - 1;
   if (ry < 0) ry = 0;
-  if (ry >= h) ry = h - 1;
+  if (ry >= ph) ry = ph - 1;
   int nx = rx, ny = ry;
   if (rot == 90) {
-    nx = (int)(((long long)(h - 1 - ry) * (w - 1)) / (h - 1));
-    ny = (int)(((long long) rx * (h - 1)) / (w - 1));
+    /* Display 90 CW: px = pw - 1 - ly, py = lx  =>  lx = py, ly = pw - 1 - px */
+    nx = ry;
+    ny = pw - 1 - rx;
   } else if (rot == 180) {
-    nx = w - 1 - rx;
-    ny = h - 1 - ry;
+    nx = pw - 1 - rx;
+    ny = ph - 1 - ry;
   } else if (rot == 270) {
-    nx = (int)(((long long) ry * (w - 1)) / (h - 1));
-    ny = (int)(((long long)(w - 1 - rx) * (h - 1)) / (w - 1));
+    /* Display 270 CW: px = ly, py = ph - 1 - lx  =>  lx = ph - 1 - py, ly = px */
+    nx = ph - 1 - ry;
+    ny = rx;
   }
   *x = nx;
   *y = ny;
@@ -549,11 +551,12 @@ static void * aroma_rot_combo_thread(void * arg) {
     volume_up_pressed   = 2;
     volume_down_pressed = 2;
     int deg = ani_settings_cycle_touch_rot();
-    LOGS("Touch Rotation Override cycled to %d deg (Vol+ + Vol- 3s combo)\n", deg);
+    LOGS("Full-Screen Rotation cycled to %d deg (Vol+ + Vol- 3s combo)\n", deg);
     vibrate(35);
     ani_audio_play("ok");
     usleep(80000);
     vibrate(35);
+    atouch_send_message(aw_msg(7, 0, 0, 0));
   }
   return NULL;
 }

@@ -87,6 +87,7 @@ void ani_settings_set_touch_rot(int deg) {
   deg = ((deg % 360) + 360) % 360;
   if (deg != 0 && deg != 90 && deg != 180 && deg != 270) deg = 0;
   g_touch_rot = deg;
+  ag_set_rotation(deg);
   ani_settings_save();
 }
 
@@ -175,6 +176,9 @@ void ani_settings_load(void) {
   }
   if (saved_trans[0] != '\0') {
     aui_set_user_transition_nosave(saved_trans);
+  }
+  if (g_touch_rot != 0) {
+    ag_set_rotation(g_touch_rot);
   }
 }
 

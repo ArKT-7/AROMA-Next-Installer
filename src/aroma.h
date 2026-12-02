@@ -615,8 +615,12 @@ void      ag_close();     // Close AROMA Graph and Framebuffers
 void      ag_changecolorspace(int r, int g, int b, int a); // Change Color Space
 
 void      ag_sync();                        // Sync Main Canvas with Framebuffer
-int       agw();                            // Get Display X Resolution
-int       agh();                            // Get Display Y Resolution
+int       agw();                            // Get Logical Display X Resolution (rotation-aware)
+int       agh();                            // Get Logical Display Y Resolution (rotation-aware)
+int       ag_phys_w();                      // Get Physical Panel X Resolution
+int       ag_phys_h();                      // Get Physical Panel Y Resolution
+void      ag_set_rotation(int deg);         // Full Screen + UI Rotation (0, 90, 180, 270)
+int       ag_get_rotation(void);
 int       agdp();                           // Get Device Pixel Size (WVGA = 3, HVGA = 2)
 void      set_agdp(int dp);                 // Force Graphic Device Pixel Size
 void      ag_sync_fade(int frame);          // Transition Sync - Async
@@ -890,6 +894,7 @@ int  ani_brightness_get_pct(void);
 byte ani_brightness_set_pct(int pct);
 byte ani_haptics_available(void);
 byte ani_audio_available(void);
+byte ani_audio_reprobe_now(void);
 void ani_audio_play(const char * spec);
 void ani_audio_preview_pack(const char * pack_id);
 byte ani_sound_pack_exists(const char * pack_id);
