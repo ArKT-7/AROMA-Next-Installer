@@ -4,6 +4,22 @@ All notable changes in **AROMA-Next-Installer** are documented per release below
 
 ---
 
+## [V26.12-RC2] — 2026-12-02
+
+### Added & Improved
+- **True Full-Screen + Touch Rotation (`0° / 90° / 180° / 270°`, `src/libs/aroma_graph.c`, `src/libs/aroma_input.c`, `src/libs/input/input_device.c`, `src/main/aroma_ui.c`, `src/controls/aroma_controls.c`):**
+  - Replaced touch-only rotation with **complete display + UI + touch rotation** — switching to `90°` or `270°` dynamically swaps logical dimensions (`agw()`/`agh()`) so every Material 3 screen, `ANF`, status bar, and touch keyboard reflows natively into **full Landscape mode**, with upright rotated PNG screenshots and exact inverse touch coordinate mapping.
+  - Switchable live via **`3-Dot → Appearance → Screen Rotation`** or by holding **`Vol+` + `Vol-`** simultaneously for 3 seconds (persisted in `.aroma-next.conf`).
+- **5 Live UI Sound Packs, Native Ogg Vorbis (`stb_vorbis`), ALSA Mixer Unmute & USB-C Audio Hotplug (`src/libs/aroma_audio.c`, `libs/stb_vorbis/stb_vorbis.c`, `assets/.../aroma/sounds/`):**
+  - Added unified 10-event naming (`boot`, `tap`, `select`, `deselect`, `back`, `key`, `ok`, `warn`, `done`, `shutter`) across all UI controls + **5 selectable packs** (`AROMA-Next Signature`, `Google Pixel`, `MIUI Nature`, `Razer Gaming`, `Console Retro`, plus `Silent`).
+  - Always-visible `Sound Pack` picker in `3-Dot → Appearance` with instant tap-to-preview and automatic 2-second **USB-C Audio hotplug re-probing** (works live on Pixel Tensor `CONFIG_SND_USB_AUDIO=y` when a USB-C DAC/headset is connected).
+- **Pixel Tensor `cs40l26` Haptic Support (`src/libs/aroma_input.c`):**
+  - Extended Tier-1 `evdev EV_FF` probing with **`FF_PERIODIC` (`FF_SINE`)** alongside `FF_RUMBLE` so Google Pixel 7/8/9/10 Cirrus Logic `cs40l26_input` linear haptic actuators work natively in Custom Recovery.
+- **Beginner-Friendly `README.md` & `XDA_THREAD.txt` + Complete `WIKI.md`:**
+  - Rewrote `README.md` and `XDA_THREAD.txt` to highlight all post-2013 AROMA upgrades upfront in plain English, while documenting all technical/developer specs in `WIKI.md`.
+
+---
+
 ## [V26.12-RC1] — 2026-12-01
 
 ### 🚀 Highlights (Welle 1 + Welle 2)

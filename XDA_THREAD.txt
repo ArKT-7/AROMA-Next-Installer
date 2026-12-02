@@ -27,7 +27,7 @@ Remember flashing a ROM, kernel, or mod in Recovery and tapping through a clean 
   [*][B]Color-Highlighted Log Viewer:[/B] Read [ICODE]recovery.log[/ICODE], live kernel [ICODE]dmesg[/ICODE], and crash logs ([ICODE]pstore[/ICODE]) with red/amber error highlighting, or export all logs in 1 tap.
   [*][B]Full File Manager, ZIP Inspector & Quick Reboot:[/B] Copy/Move/Rename/Chmod/Edit files, inspect or extract [ICODE].zip[/ICODE] archives, test USB-C LAN, or reboot straight to System, Recovery, Bootloader, or Fastbootd.
   [/LIST]
-[*][B][COLOR=#9B59B6]Hardware & Comfort Upgrades:[/COLOR][/B] OLED-safe [B]Screen Brightness Slider[/B], subtle [B]Haptic Feedback[/B], [B]5 Live UI Sound Packs[/B] ([I]AROMA-Next Signature, Google Pixel, MIUI Nature, Razer Gaming, Console Retro[/I] — native [ICODE].ogg[/ICODE]/[ICODE].wav[/ICODE] with tap-to-preview!), [B]Touch Rotation Fix[/B] (hold [B]Vol+ & Vol-[/B] for 3 seconds for tablets/ports), crisp [B]Lossless PNG Screenshots[/B] ([B]Vol-Down + Power[/B]), and [B]Automatic Install Logs[/B] saved to [ICODE]/sdcard/ANI/[/ICODE].
+[*][B][COLOR=#9B59B6]Hardware & Comfort Upgrades:[/COLOR][/B] OLED-safe [B]Screen Brightness Slider[/B], [B]Pixel & Qualcomm Haptics[/B], [B]5 Live UI Sound Packs[/B] ([I]AROMA-Next Signature, Google Pixel, MIUI Nature, Razer Gaming, Console Retro[/I] — native [ICODE].ogg[/ICODE]/[ICODE].wav[/ICODE] + USB-C Audio Hotplug!), [B]Full-Screen Landscape Rotation[/B] ([ICODE]0° / 90° / 180° / 270°[/ICODE] via Appearance or hold [B]Vol+ & Vol-[/B] 3s), crisp [B]Lossless PNG Screenshots[/B] ([B]Vol-Down + Power[/B]), and [B]Automatic Install Logs[/B] saved to [ICODE]/sdcard/ANI/[/ICODE].
 [*][B][COLOR=#E67E22]USB-C LAN Internet Support for Online Modules:[/COLOR][/B] Online modules can use a [B]USB-C Ethernet adapter[/B] directly inside Recovery — and if a recovery doesn't support USB-C LAN, ANI clearly warns you to install in [B]Android App Mode (BOOTMODE=1)[/B] via Magisk / KernelSU / APatch instead.
 [/LIST]
 
@@ -74,6 +74,7 @@ Every release includes [B]4 ready-to-flash ZIPs[/B] (64-bit & 32-bit combined):
 [SIZE=5][B][COLOR=#0099CC]Projects Powered by AROMA-Next[/COLOR][/B][/SIZE]
 All packaged automatically with zero committed binaries via [URL=https://github.com/Miustone/aroma-next-action]Miustone/aroma-next-action@v1[/URL]:
 [LIST]
+[*][B][URL=https://github.com/Miustone/ANI-Online]ANI-Online[/URL][/B] — Dynamic online hub: browse, SHA-256 verify & download/install any active ANI project live from GitHub!
 [*][B][URL=https://github.com/Miustone/ANI-Root-AIO]ANI-Root-AIO[/URL][/B] — Universal All-in-One Root flasher (Magisk, Kitsune, Alpha, KernelSU / Next / SukiSU LKM, APatch with live Touch SuperKey keyboard)
 [*][B][URL=https://github.com/Miustone/ANI-RootHiding-AIO]ANI-RootHiding-AIO[/URL][/B] — All-in-One Root Hiding & Play Integrity stack with automated upstream updates
 [*][B][URL=https://github.com/Miustone/ANI-SmaliPatcher]ANI-SmaliPatcher[/URL][/B] — On-device Android 10–17 [ICODE]services.jar[/ICODE] patcher
