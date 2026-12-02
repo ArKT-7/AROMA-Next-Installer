@@ -1,0 +1,123 @@
+name: Sync WIKI.md to GitHub Wiki
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'WIKI.md'
+      - '.github/workflows/sync-wiki.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-wiki:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Clone GitHub Wiki repository
+        run: |
+          git clone "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.wiki.git" wiki_repo
+
+      - name: Generate structured multi-page Wiki from WIKI.md
+        run: |
+          python3 - << 'PY'
+          import pathlib, re
+
+          wiki_src = pathlib.Path("WIKI.md").read_text(encoding="utf-8")
+          out_dir = pathlib.Path("wiki_repo")
+
+          parts = re.split(r'(?m)^(?=## \d+\. )', wiki_src)
+          sections = parts[1:]
+
+          pages = [
+              ("Architecture-and-Core-Concepts", "1. Architecture & Core Concepts"),
+              ("Official-ZIP-Packages", "2. The 4 Official ZIP Packages"),
+              ("Android-BOOTMODE-and-Recovery-Engine", "3. BOOTMODE=0, BOOTMODE=1 Touch GUI & EXIT 77"),
+              ("Edify-aroma-config-Reference", "4. Complete aroma-config (Edify) Reference"),
+              ("Building-Magisk-KSU-APatch-Modules", "5. Building Magisk / KSU / APatch Modules"),
+              ("Systemless-and-Direct-RW-Mode", "6. Systemless-First & Optional Direct RW"),
+              ("Custom-ROMs-Kernels-and-AnyKernel3", "7. Custom ROMs, Kernels & AnyKernel3"),
+              ("AROMA-Next-Filemanager-ANF", "8. AROMA-Next-Filemanager (ANF)"),
+              ("Themes-Accents-Sounds-and-Rotation", "9. Themes, Accents, Sounds & Rotation"),
+              ("Building-CI-and-Android-Bridge", "10. Building, CI & Android Bridge (AniBridge)"),
+              ("Troubleshooting-and-Best-Practices", "11. Troubleshooting & Best Practices"),
+          ]
+
+          # Auto-include any newly added numbered sections beyond 11
+          for idx in range(len(pages), len(sections)):
+              m = re.match(r'^##\s+(\d+\.\s+.+)', sections[idx])
+              title = m.group(1).strip() if m else f"{idx + 1}. Section"
+              slug = re.sub(r'[^A-Za-z0-9]+', '-', re.sub(r'^\d+\.\s*', '', title)).strip('-')
+              pages.append((slug or f"Section-{idx + 1}", title))
+
+          home_lines = [
+              "# AROMA-Next-Installer (`ANI`) & Filemanager (`ANF`) — Wiki",
+              "",
+              "Welcome to the official documentation & developer guide for **[AROMA-Next-Installer (`ANI`)](https://github.com/Miustone/AROMA-Next-Installer)** and **AROMA-Next-Filemanager (`ANF`)**.",
+              "",
+              "> **🚀 Full 60–120Hz Touch GUI + Stereo Speaker Audio** works directly inside **Magisk, KernelSU & APatch Manager** (`BOOTMODE=1`, Android 10–17+) AND **Custom Recovery** (`BOOTMODE=0`), with **Universal Root-App Bridge** via [`Miustone/aroma-next-action@v1`](https://github.com/Miustone/aroma-next-action) and **1-Tap Automatic Recovery Handover (`handover_to_recovery()`)**!",
+              "",
+              "## Wiki Contents",
+              "",
+          ]
+          for slug, title in pages:
+              home_lines.append(f"- **[[{title}|{slug}]]**")
+          home_lines += [
+              "",
+              "---",
+              "",
+              "## Quick Links",
+              "- **[Latest Releases & 4 Ready-to-Flash ZIPs](https://github.com/Miustone/AROMA-Next-Installer/releases)**",
+              "- **[Single-Page WIKI.md (Source of Truth)](https://github.com/Miustone/AROMA-Next-Installer/blob/main/WIKI.md)**",
+              "- **[Changelog](https://github.com/Miustone/AROMA-Next-Installer/blob/main/CHANGELOG.md)**",
+              "- **[Zero-Bloat CI Action (`Miustone/aroma-next-action`)](https://github.com/Miustone/aroma-next-action)**",
+              "- **[Live Ecosystem Registry (`REGISTRY.md`)](https://github.com/Miustone/aroma-next-action/blob/main/REGISTRY.md)**",
+              "- **[ANI-Online Dynamic Hub](https://github.com/Miustone/ANI-Online)**",
+              "",
+          ]
+          (out_dir / "Home.md").write_text("\n".join(home_lines), encoding="utf-8", newline="\n")
+
+          sb = [
+              "### AROMA-Next Wiki",
+              "- **[[Home]]**",
+          ]
+          for slug, title in pages:
+              sb.append(f"- [[{title}|{slug}]]")
+          sb += [
+              "",
+              "---",
+              "- [Releases](https://github.com/Miustone/AROMA-Next-Installer/releases)",
+              "- [Changelog](https://github.com/Miustone/AROMA-Next-Installer/blob/main/CHANGELOG.md)",
+              "- [aroma-next-action](https://github.com/Miustone/aroma-next-action)",
+              "- [ANI-Online Hub](https://github.com/Miustone/ANI-Online)",
+          ]
+          (out_dir / "_Sidebar.md").write_text("\n".join(sb) + "\n", encoding="utf-8", newline="\n")
+
+          for idx, (slug, title) in enumerate(pages):
+              if idx >= len(sections):
+                  continue
+              body = sections[idx].strip()
+              nav_prev = f"← [[{pages[idx-1][1]}|{pages[idx-1][0]}]]" if idx > 0 else "← [[Home]]"
+              nav_next = f"[[{pages[idx+1][1]}|{pages[idx+1][0]}]] →" if idx + 1 < len(pages) else "[[Home]] →"
+              content = f"{body}\n\n---\n\n{nav_prev}  |  [[Home]]  |  {nav_next}\n"
+              (out_dir / f"{slug}.md").write_text(content, encoding="utf-8", newline="\n")
+
+          print(f"Synced {len(pages) + 2} Wiki pages from WIKI.md")
+          PY
+
+      - name: Commit and push Wiki changes
+        run: |
+          cd wiki_repo
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Wiki is already up to date."
+            exit 0
+          fi
+          git commit -m "docs: auto-sync Wiki from WIKI.md (${{ github.sha }})"
+          git push origin HEAD
