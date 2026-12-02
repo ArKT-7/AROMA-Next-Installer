@@ -1,0 +1,349 @@
+package com.aroma.next;
+
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.PixelFormat;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioTrack;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.Display;
+import android.view.Surface;
+import android.view.SurfaceControl;
+
+import java.io.BufferedInputStream;
+import java.io.EOFException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.lang.reflect.Method;
+import java.nio.MappedByteBuffer;
+import java.nio.channels.FileChannel;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Minimal root app_process bridge enabling AROMA-Next-Installer's native Touch GUI
+ * and speaker AudioTrack playback directly inside booted Android (BOOTMODE=1:
+ * Magisk / KernelSU / APatch) on Android 10+ (API 29-37+).
+ *
+ * Protocol over stdin/stdout pipes:
+ *   Startup stdout: "READY <width> <height> <refresh_hz>\n"
+ *                   or "ERR <reason>\n"
+ *   stdin commands:
+ *     'F' (0x46) -> blit shared mmap RGBA_8888 framebuffer to SurfaceControl, reply 'K'
+ *     'A' (0x41) -> uint32_le rate, uint32_le channels, uint32_le byteLen, byte[byteLen] PCM S16LE
+ *                   plays asynchronously via Android AudioTrack (speakers / active audio route)
+ *     'W' (0x57) -> poke IPowerManager.userActivity so screen stays awake during interaction
+ *     'Q' (0x51) or EOF -> tear down SurfaceControl and exit cleanly
+ */
+public final class AniBridge {
+    private static final int MAX_AUDIO_BYTES = 4 * 1024 * 1024;
+    private static final int MAX_CONCURRENT_SOUNDS = 4;
+    private static final boolean DEBUG = "1".equals(System.getenv("AROMA_ANDROID_DEBUG"));
+
+    private static Object sPowerManager;
+    private static Method sUserActivity4;
+    private static Method sUserActivity3;
+    private static long sLastWakeMs = 0L;
+
+    private static final AtomicInteger sActiveSounds = new AtomicInteger(0);
+    private static final ExecutorService sAudioPool = Executors.newCachedThreadPool(r -> {
+        Thread t = new Thread(r, "ani-audio");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private static void initPowerManager() {
+        try {
+            Class<?> smCls = Class.forName("android.os.ServiceManager");
+            IBinder binder = (IBinder) smCls.getMethod("getService", String.class).invoke(null, "power");
+            if (binder == null) return;
+            Class<?> stubCls = Class.forName("android.os.IPowerManager$Stub");
+            sPowerManager = stubCls.getMethod("asInterface", IBinder.class).invoke(null, binder);
+            if (sPowerManager == null) return;
+            try {
+                sUserActivity4 = sPowerManager.getClass().getMethod(
+                        "userActivity", int.class, long.class, int.class, int.class);
+            } catch (Throwable ignored) {}
+            try {
+                sUserActivity3 = sPowerManager.getClass().getMethod(
+                        "userActivity", long.class, int.class, int.class);
+            } catch (Throwable ignored) {}
+        } catch (Throwable ignored) {}
+    }
+
+    private static boolean isScreenInteractive() {
+        if (sPowerManager == null) return true;
+        try {
+            Object res = sPowerManager.getClass().getMethod("isInteractive").invoke(sPowerManager);
+            if (res instanceof Boolean) {
+                return (Boolean) res;
+            }
+        } catch (Throwable ignored) {}
+        return true;
+    }
+
+    private static void pokeUserActivity() {
+        if (sPowerManager == null) return;
+        long now = SystemClock.uptimeMillis();
+        if (now - sLastWakeMs < 2500L) return;
+        sLastWakeMs = now;
+        try {
+            if (sUserActivity4 != null) {
+                sUserActivity4.invoke(sPowerManager, 0, now, 0, 0);
+            } else if (sUserActivity3 != null) {
+                sUserActivity3.invoke(sPowerManager, now, 0, 0);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static int[] queryDisplayMetrics() {
+        int w = 0, h = 0, fps = 60;
+        try {
+            Class<?> dmgCls = Class.forName("android.hardware.display.DisplayManagerGlobal");
+            Object dmg = dmgCls.getMethod("getInstance").invoke(null);
+            Object di = dmgCls.getMethod("getDisplayInfo", int.class).invoke(dmg, Display.DEFAULT_DISPLAY);
+            if (di != null) {
+                try {
+                    Object mode = di.getClass().getMethod("getMode").invoke(di);
+                    if (mode instanceof Display.Mode) {
+                        Display.Mode m = (Display.Mode) mode;
+                        w = m.getPhysicalWidth();
+                        h = m.getPhysicalHeight();
+                        int r = Math.round(m.getRefreshRate());
+                        if (r >= 30 && r <= 240) fps = r;
+                    }
+                } catch (Throwable ignored) {}
+                if (w <= 0 || h <= 0) {
+                    w = di.getClass().getField("logicalWidth").getInt(di);
+                    h = di.getClass().getField("logicalHeight").getInt(di);
+                }
+            }
+        } catch (Throwable ignored) {}
+        if (w < 240 || h < 240 || w > 4096 || h > 4096) {
+            return null;
+        }
+        return new int[]{w, h, fps};
+    }
+
+    private static void readFully(InputStream in, byte[] buf, int len) throws IOException {
+        int off = 0;
+        while (off < len) {
+            int n = in.read(buf, off, len - off);
+            if (n < 0) throw new EOFException();
+            off += n;
+        }
+    }
+
+    private static int readLeInt(byte[] b, int off) {
+        return (b[off] & 0xff)
+                | ((b[off + 1] & 0xff) << 8)
+                | ((b[off + 2] & 0xff) << 16)
+                | ((b[off + 3] & 0xff) << 24);
+    }
+
+    private static void playPcmAsync(final byte[] pcm, final int rate, final int channels) {
+        if (pcm == null || pcm.length < 4) return;
+        if (rate < 8000 || rate > 96000 || (channels != 1 && channels != 2)) return;
+        if (sActiveSounds.get() >= MAX_CONCURRENT_SOUNDS) return;
+
+        sActiveSounds.incrementAndGet();
+        sAudioPool.execute(() -> {
+            AudioTrack track = null;
+            try {
+                int chMask = (channels == 1)
+                        ? AudioFormat.CHANNEL_OUT_MONO
+                        : AudioFormat.CHANNEL_OUT_STEREO;
+                int frameBytes = channels * 2;
+                int minBuf = AudioTrack.getMinBufferSize(rate, chMask, AudioFormat.ENCODING_PCM_16BIT);
+                if (minBuf < 2048) minBuf = 2048;
+                int bufBytes = Math.max(pcm.length, minBuf);
+                bufBytes = ((bufBytes + frameBytes - 1) / frameBytes) * frameBytes;
+                byte[] data = pcm;
+                if (data.length < bufBytes) {
+                    data = new byte[bufBytes];
+                    System.arraycopy(pcm, 0, data, 0, pcm.length);
+                }
+
+                track = new AudioTrack.Builder()
+                        .setAudioAttributes(new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build())
+                        .setAudioFormat(new AudioFormat.Builder()
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(rate)
+                                .setChannelMask(chMask)
+                                .build())
+                        .setBufferSizeInBytes(bufBytes)
+                        .setTransferMode(AudioTrack.MODE_STATIC)
+                        .build();
+                if (track.getState() == AudioTrack.STATE_UNINITIALIZED) {
+                    if (DEBUG) System.err.println("AniBridge audio init failed state=" + track.getState());
+                    return;
+                }
+                track.setVolume(AudioTrack.getMaxVolume());
+                int written = track.write(data, 0, data.length);
+                if (DEBUG) {
+                    System.err.println("AniBridge audio play rate=" + rate + " ch=" + channels
+                            + " pcm=" + pcm.length + " buf=" + bufBytes + " written=" + written
+                            + " state=" + track.getState());
+                }
+                if (written <= 0 || track.getState() != AudioTrack.STATE_INITIALIZED) {
+                    return;
+                }
+                track.play();
+                long durMs = ((long) (pcm.length / frameBytes) * 1000L) / rate;
+                long waitMs = Math.min(Math.max(durMs + 140L, 180L), 5000L);
+                Thread.sleep(waitMs);
+            } catch (Throwable t) {
+                if (DEBUG) System.err.println("AniBridge audio error: " + t);
+            } finally {
+                if (track != null) {
+                    try { track.stop(); } catch (Throwable ignored) {}
+                    try { track.release(); } catch (Throwable ignored) {}
+                }
+                sActiveSounds.decrementAndGet();
+            }
+        });
+    }
+
+    public static void main(String[] args) {
+        if (Build.VERSION.SDK_INT < 29) {
+            System.out.println("ERR UNSUPPORTED_SDK");
+            System.out.flush();
+            System.exit(2);
+            return;
+        }
+        if (args == null || args.length < 1 || args[0] == null || args[0].isEmpty()) {
+            System.out.println("ERR MISSING_FB_PATH");
+            System.out.flush();
+            System.exit(2);
+            return;
+        }
+
+        SurfaceControl sc = null;
+        Surface surface = null;
+        Bitmap bmp = null;
+        RandomAccessFile raf = null;
+
+        try {
+            Looper.prepareMainLooper();
+            initPowerManager();
+            if (!isScreenInteractive()) {
+                System.out.println("ERR SCREEN_OFF");
+                System.out.flush();
+                System.exit(3);
+                return;
+            }
+
+            int[] dm = queryDisplayMetrics();
+            if (dm == null) {
+                System.out.println("ERR NO_DISPLAY");
+                System.out.flush();
+                System.exit(4);
+                return;
+            }
+            int w = dm[0];
+            int h = dm[1];
+            int fps = dm[2];
+            long fbBytes = (long) w * (long) h * 4L;
+
+            raf = new RandomAccessFile(args[0], "rw");
+            raf.setLength(fbBytes);
+            MappedByteBuffer mbb = raf.getChannel().map(FileChannel.MapMode.READ_ONLY, 0L, fbBytes);
+
+            sc = new SurfaceControl.Builder()
+                    .setName("AROMA-Next-Installer")
+                    .setBufferSize(w, h)
+                    .setFormat(PixelFormat.RGBA_8888)
+                    .setOpaque(true)
+                    .build();
+
+            new SurfaceControl.Transaction()
+                    .setLayer(sc, 0x7fffffff)
+                    .setPosition(sc, 0f, 0f)
+                    .setAlpha(sc, 1.0f)
+                    .setVisibility(sc, true)
+                    .apply();
+
+            surface = new Surface(sc);
+            bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+
+            // Present initial solid black frame so SurfaceFlinger immediately owns top layer
+            Canvas initCanvas = surface.lockCanvas(null);
+            initCanvas.drawColor(0xFF000000);
+            surface.unlockCanvasAndPost(initCanvas);
+            pokeUserActivity();
+
+            int tzOffMin = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60000;
+            OutputStream out = System.out;
+            out.write(("READY " + w + " " + h + " " + fps + " " + tzOffMin + "\n").getBytes("US-ASCII"));
+            out.flush();
+
+            BufferedInputStream in = new BufferedInputStream(System.in, 65536);
+            byte[] hdr = new byte[12];
+            while (true) {
+                int cmd = in.read();
+                if (cmd < 0 || cmd == 'Q') {
+                    break;
+                }
+                if (cmd == 'F') {
+                    mbb.position(0);
+                    bmp.copyPixelsFromBuffer(mbb);
+                    Canvas c = surface.lockCanvas(null);
+                    if (c != null) {
+                        c.drawBitmap(bmp, 0f, 0f, null);
+                        surface.unlockCanvasAndPost(c);
+                    }
+                    out.write('K');
+                    out.flush();
+                } else if (cmd == 'A') {
+                    readFully(in, hdr, 12);
+                    int rate = readLeInt(hdr, 0);
+                    int ch = readLeInt(hdr, 4);
+                    int byteLen = readLeInt(hdr, 8);
+                    if (byteLen <= 0 || byteLen > MAX_AUDIO_BYTES) {
+                        break;
+                    }
+                    byte[] pcm = new byte[byteLen];
+                    readFully(in, pcm, byteLen);
+                    playPcmAsync(pcm, rate, ch);
+                } else if (cmd == 'W') {
+                    pokeUserActivity();
+                }
+            }
+        } catch (Throwable t) {
+            try {
+                System.err.println("AniBridge error: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+            } catch (Throwable ignored) {}
+        } finally {
+            try { sAudioPool.shutdownNow(); } catch (Throwable ignored) {}
+            if (surface != null) {
+                try { surface.release(); } catch (Throwable ignored) {}
+            }
+            if (bmp != null) {
+                try { bmp.recycle(); } catch (Throwable ignored) {}
+            }
+            if (sc != null) {
+                try {
+                    new SurfaceControl.Transaction()
+                            .setVisibility(sc, false)
+                            .reparent(sc, null)
+                            .apply();
+                } catch (Throwable ignored) {}
+                try { sc.release(); } catch (Throwable ignored) {}
+            }
+            if (raf != null) {
+                try { raf.close(); } catch (Throwable ignored) {}
+            }
+            System.exit(0);
+        }
+    }
+}

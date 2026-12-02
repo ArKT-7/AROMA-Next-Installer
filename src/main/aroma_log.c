@@ -181,7 +181,14 @@ void ani_log_project_name(char * out, size_t out_sz) {
 static void ani_format_time(char * readable, size_t rsz, char * compact, size_t csz) {
   time_t now = time(NULL);
   struct tm tm_buf;
-  struct tm * t = localtime_r(&now, &tm_buf);
+  struct tm * t = NULL;
+  if (ag_android_has_tz()) {
+    time_t adj = now + ((time_t) ag_android_tz_offset_min() * 60);
+    t = gmtime_r(&adj, &tm_buf);
+  }
+  else {
+    t = localtime_r(&now, &tm_buf);
+  }
   if (t) {
     if (readable && rsz > 0) {
       strftime(readable, rsz, "%Y-%m-%d %H:%M:%S", t);
@@ -389,6 +396,9 @@ byte ani_log_auto_save(int exit_code, byte config_only) {
     mode_str = config_only
       ? "BOOTMODE=1 (Android App — Native Volume Key Selector)"
       : "BOOTMODE=0 (Recovery — Volume Key Fallback)";
+  }
+  else if (ag_backend() == 3 || config_only) {
+    mode_str = "BOOTMODE=1 (Android App — Native Touch GUI + AudioTrack)";
   }
 
   char model[128], device[128], brand[128], rel[64], sdk[32], slot[32], rootmgr[64];

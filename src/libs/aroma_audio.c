@@ -289,6 +289,14 @@ static int ani_pcm_configure(int fd, unsigned int req_rate, unsigned int req_ch,
 }
 
 static void ani_audio_probe_locked(byte force_reprobe) {
+  if (ag_android_is_active()) {
+    ani_audio_probed   = 1;
+    ani_audio_avail    = 1;
+    ani_audio_rate     = 48000;
+    ani_audio_channels = 2;
+    snprintf(ani_audio_dev, sizeof(ani_audio_dev), "android-audiotrack");
+    return;
+  }
   if (ani_audio_avail && !force_reprobe) return;
   long long now = ani_audio_now_ms();
   if (ani_audio_probed && !force_reprobe && (now - ani_audio_last_probe_ms) < 2000LL) {
@@ -384,6 +392,13 @@ static byte ani_play_pcm_s16(const int16_t * src, unsigned int src_frames,
                              unsigned int src_rate, unsigned int src_ch) {
   if (!src || src_frames == 0 || src_rate < 8000 || src_rate > 96000 || (src_ch != 1 && src_ch != 2)) {
     return 0;
+  }
+  if (ag_android_is_active()) {
+    byte ok = ag_android_play_pcm(src, src_frames, src_rate, src_ch);
+    if (getenv("AROMA_ANDROID_DEBUG")) {
+      LOGS("Audio(android): frames=%u rate=%u ch=%u -> ok=%u\n", src_frames, src_rate, src_ch, (unsigned) ok);
+    }
+    return ok;
   }
   int fd = open(ani_audio_dev, O_RDWR | O_CLOEXEC);
   if (fd < 0) return 0;

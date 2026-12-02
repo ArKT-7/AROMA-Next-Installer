@@ -110,6 +110,11 @@ static int a_read_proc_info(int pid, char * comm_buf, size_t comm_sz) {
 }
 
 static void a_pause_ancestors(void) {
+  /* Never SIGSTOP parent processes in Booted Android (Magisk/KernelSU/APatch) */
+  if (ag_android_is_booted_env()) {
+    LOGS("Booted Android environment - not pausing ancestors\n");
+    return;
+  }
   /* A host that is mirroring our frames (screen recording) must keep running:
      a stopped host cannot consume them. The mirror hook decides - it is inert
      unless the host opted in. */
@@ -164,8 +169,9 @@ static void a_resume_ancestors(void) {
   paused_count = 0;
 }
 
-/* Async-signal-safe crash guard: always SIGCONT paused recovery ancestors so Recovery never freezes */
+/* Async-signal-safe crash guard: tear down Android overlay & SIGCONT paused recovery ancestors */
 static void a_crash_signal_handler(int sig) {
+  ag_android_emergency_close();
   int i;
   for (i = paused_count - 1; i >= 0; i--) {
     if (paused_pids[i] > 1) {
@@ -264,6 +270,11 @@ void a_splash(char * spipe) {
     avk_printf("  %s", AROMA_COPY);
     return;
   }
+  if (a_plain_output()) {
+    avk_printf("Starting %s version %s (Android Touch GUI)", AROMA_NAME, AROMA_VERSION);
+    avk_printf("  %s", AROMA_COPY);
+    return;
+  }
   //#-- Print Info Into Recovery
   fprintf(apipe(), "ui_print\n"
           "ui_print Starting " AROMA_NAME " version " AROMA_VERSION "\n"
@@ -317,9 +328,13 @@ int main(int argc, char ** argv) {
   setbuf(stdout, NULL);
   setbuf(stderr, NULL);
 
-  //-- Parse optional flags (--volkey, --config-only, --plain, --preset <file>) and env vars
+  //-- Parse optional flags (--volkey, --android-gui, --config-only, --plain, --preset <file>) and env vars
+  byte want_android_gui = 0;
   if (getenv("AROMA_VOLKEY") && strcmp(getenv("AROMA_VOLKEY"), "1") == 0) {
     a_set_volkey_mode(1);
+  }
+  if (getenv("AROMA_ANDROID_GUI") && strcmp(getenv("AROMA_ANDROID_GUI"), "1") == 0) {
+    want_android_gui = 1;
   }
   if (getenv("AROMA_CONFIG_ONLY") && strcmp(getenv("AROMA_CONFIG_ONLY"), "1") == 0) {
     a_set_config_only_mode(1);
@@ -336,10 +351,17 @@ int main(int argc, char ** argv) {
   while (argi < argc && argv[argi][0] == '-' && argv[argi][1] == '-') {
     if (strcmp(argv[argi], "--volkey") == 0) {
       a_set_volkey_mode(1);
+      want_android_gui = 0;
+    }
+    else if (strcmp(argv[argi], "--android-gui") == 0) {
+      want_android_gui = 1;
+      a_set_volkey_mode(0);
     }
     else if (strcmp(argv[argi], "--config-only") == 0) {
       a_set_config_only_mode(1);
-      a_set_volkey_mode(1);
+      if (!want_android_gui) {
+        a_set_volkey_mode(1);
+      }
     }
     else if (strcmp(argv[argi], "--plain") == 0) {
       a_set_plain_output(1);
@@ -348,6 +370,7 @@ int main(int argc, char ** argv) {
       argi++;
       a_set_preset_file(argv[argi]);
       a_set_volkey_mode(1);
+      want_android_gui = 0;
     }
     argi++;
   }
@@ -394,7 +417,9 @@ int main(int argc, char ** argv) {
   snprintf(currArgv[1], 255, "%s", arg_zip);
 
   //-- Native Volume Key Selector Mode (BOOTMODE=1 / Magisk / KernelSU / APatch / Headless)
+run_volkey_fallback:
   if (a_volkey_mode()) {
+    setenv("AROMA_VOLKEY", "1", 1);
     if (az_init(arg_zip)) {
       avk_init_input();
       if (aui_start()) {
@@ -437,8 +462,14 @@ int main(int argc, char ** argv) {
     //-- Initializing All Resources
     LOGS("Initializing Resource\n");
     if (!a_init_all()) {
-      LOGE("No supported display backend (fbdev/DRM) available; restoring parent recovery.\n");
       az_close();
+      a_resume_ancestors();
+      if (want_android_gui || a_config_only_mode() || ag_android_is_booted_env()) {
+        avk_printf("- Android Touch GUI unavailable; falling back to Volume Key Selector...");
+        a_set_volkey_mode(1);
+        goto run_volkey_fallback;
+      }
+      LOGE("No supported display backend (fbdev/DRM) available; restoring parent recovery.\n");
       retval = AROMA_EXIT_NO_DISPLAY;
     }
     else {
@@ -446,7 +477,12 @@ int main(int argc, char ** argv) {
       LOGS("Starting Interface\n");
       
       if (aui_start()) {
-        fprintf(apipe(), "ui_print " AROMA_NAME " Finished...\nui_print\nui_print\n");
+        if (a_plain_output()) {
+          avk_printf(AROMA_NAME " Finished...");
+        }
+        else {
+          fprintf(apipe(), "ui_print " AROMA_NAME " Finished...\nui_print\nui_print\n");
+        }
         retval = 0;
       }
       
@@ -454,7 +490,7 @@ int main(int argc, char ** argv) {
       LOGS("Close Graph Thread\n");
       ag_close_thread();
       //-- Wait Until Clean Up
-      usleep(200000);
+      usleep(ag_backend() == 3 ? 60000 : 200000);
       //-- Release All Resource
       LOGS("Starting Release\n");
       a_release_all();
@@ -467,13 +503,21 @@ int main(int argc, char ** argv) {
   //-- Unmute Recovery & Parent
   a_resume_ancestors();
   
-  //-- REMOVE AROMA TEMPORARY
-  LOGS("Cleanup Temporary\n");
-  unlink(AROMA_TMP_S);
-  remove_directory(AROMA_TMP);
-  //-- Check Reboot Request
-  LOGS("Check For Reboot\n");
-  a_check_reboot();
+  /* Keep AROMA_TMP intact in --config-only mode (BOOTMODE=1 customize.sh reads *.prop) */
+  if (a_config_only_mode()) {
+    if (ani_log_last_path()[0] == '\0') {
+      ani_log_auto_save(retval, 1);
+    }
+  }
+  else {
+    //-- REMOVE AROMA TEMPORARY
+    LOGS("Cleanup Temporary\n");
+    unlink(AROMA_TMP_S);
+    remove_directory(AROMA_TMP);
+    //-- Check Reboot Request
+    LOGS("Check For Reboot\n");
+    a_check_reboot();
+  }
   //-- Cleanup PIPE
   LOGS("Closing Recovery Pipe\n");
   if (acmd_pipe && acmd_pipe != stdout) {

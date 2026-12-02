@@ -297,8 +297,8 @@ slider(
 );
 ```
 - **Output (`tuning.prop`):** Writes `zram_mb=4096` (preserving any other keys in `tuning.prop`, so you can place multiple `slider(...)` screens into one `.prop` file!) and also returns the chosen value as a string (`"4096"`).
-- **Touch GUI (`BOOTMODE=0`):** Renders an elevated card with live value readout, draggable accent-filled track, tactile thumb knob, and `[- step]` / `[+ step]` fine-tune buttons. Restores the saved value automatically if the user presses Back.
-- **VolKey behavior (`BOOTMODE=1`):** Renders an ASCII progress bar `[########--------] 4096 MB` with `[VOL+] +Step | [VOL-] Confirm | [Hold VOL-] Back`.
+- **Touch GUI (`BOOTMODE=0` & `BOOTMODE=1` Android 10–17+):** Renders an elevated card with live value readout, draggable accent-filled track, tactile thumb knob, and `[- step]` / `[+ step]` fine-tune buttons. Restores the saved value automatically if the user presses Back.
+- **VolKey fallback (Android <10 / headless / `AROMA_FORCE_VOLKEY=1` / `--preset`):** Renders an ASCII progress bar `[########--------] 4096 MB` with `[VOL+] +Step | [VOL-] Confirm | [Hold VOL-] Back`.
 
 #### 7. `inputbox` (Native Touch QWERTY + Volume Key Text Editor) *(New in V26.12)*
 ```edify
@@ -577,6 +577,15 @@ For **AnyKernel3 custom kernels**, start from **[Miustone/AROMA-Next-AnyKernel3]
 
 ### Option 4: Building `ANI` Itself via GitHub Actions
 Push to `main` (updates rolling `latest` pre-release) or push a version tag `V*` / `v*` (creates a versioned GitHub Release; tags containing `-PRE` or `-TEST` are automatically marked pre-release).
+
+### Booted Android (`BOOTMODE=1`) Live Touch GUI & Stereo Speaker Audio (`AniBridge`)
+Starting with **V26.12-RC3**, flashing any ANI module or standalone ZIP inside **Magisk, KernelSU, or APatch Manager** on **Android 10–17+ (API 29–37+)** automatically opens the **full 60–120Hz Material 3 Touch GUI + Stereo Speaker Audio** directly over Android — no separate app required:
+
+- **Embedded 6.8 KB Pure-Public-API DEX (`android-bridge/src/com/aroma/next/AniBridge.java` → `src/libs/ani_bridge_dex.h`):** Compiled straight into `aroma_installer` and extracted read-only (`0444`) at runtime. Spawned via `/system/bin/app_process64` (auto-restoring `BOOTCLASSPATH` from `/init.environ.rc` under stripped `ksud`/`apd` environments).
+- **Display & Timezone:** Creates a fullscreen top-layer `SurfaceControl` (`PixelFormat.RGBA_8888`, `0x7fffffff` z-order) fed from a shared `mmap` framebuffer (`~3–4 ms` per 1440×3120 frame on Pixel 7 Pro / Android 17), reports exact panel resolution, refresh rate, and local device timezone offset (`TimeZone.getDefault()`).
+- **Stereo Speaker Audio (`AudioTrack`):** Decoded `.ogg` / `.wav` / synth PCM from all 5 Sound Packs plays natively through Android's `AudioTrack` (`USAGE_MEDIA` / `CONTENT_TYPE_SONIFICATION`), enabling full internal stereo speaker audio on Pixel Tensor, Snapdragon, Exynos, and MediaTek devices.
+- **Exclusive Input Capture & Safety:** Uses `EVIOCGRAB` on touchscreen & key `evdev` streams while ANI is open so zero taps or volume presses leak through to Magisk/KSU/APatch underneath (automatically released by the kernel on exit or crash, plus async-signal-safe pipe teardown & `IPowerManager.userActivity` keep-awake).
+- **Zero-Failure Fallback & Overrides:** Automatically falls back in-process to `--volkey` on Android <10, screen-off/headless installs, or when `AROMA_FORCE_VOLKEY=1` / `--preset <file>` is set. Set `AROMA_ANDROID_DEBUG=1` to inspect bridge diagnostics, or rebuild the DEX header anytime via `python android-bridge/build_bridge.py`.
 
 ### Automated Testing of `BOOTMODE=1` Volume Key Mode via ADB
 You can test any module's `aroma-config` in Volume Key Mode directly from a PC without tapping physical buttons using `AROMA_VK_STDIN=1`:

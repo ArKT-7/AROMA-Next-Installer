@@ -402,7 +402,15 @@ void aui_draw_statusbar(CANVAS * cv, int sbH) {
   char timebuf[24] = "";
   time_t now = time(NULL);
   struct tm lt;
-  if (localtime_r(&now, &lt) != NULL) {
+  struct tm * tptr = NULL;
+  if (ag_android_has_tz()) {
+    time_t adj = now + ((time_t) ag_android_tz_offset_min() * 60);
+    tptr = gmtime_r(&adj, &lt);
+  }
+  else {
+    tptr = localtime_r(&now, &lt);
+  }
+  if (tptr != NULL) {
     snprintf(timebuf, sizeof(timebuf), "%02d:%02d", lt.tm_hour, lt.tm_min);
   }
 
@@ -2036,6 +2044,8 @@ static void aui_draw_splash_png(CANVAS * dst, PNGCANVAS * p) {
   }
 }
 
+static byte ani_boot_chime_played = 0;
+
 //*
 //* anisplash
 //*
@@ -2094,7 +2104,10 @@ Value * AROMA_ANISPLASH(const char * name, State * state, int argc, Expr * argv[
   }
   
   byte firstime = 1;
-  ani_audio_play("boot");
+  if (!ani_boot_chime_played) {
+    ani_boot_chime_played = 1;
+    ani_audio_play("boot");
+  }
   
   while (loop_n-- > 0) {
     //-- Load PNG
@@ -2184,7 +2197,10 @@ Value * AROMA_SPLASH(const char * name, State * state, int argc, Expr * argv[]) 
   }
   
   ag_draw(NULL, &splashbg, 0, 0);
-  ani_audio_play("boot");
+  if (!ani_boot_chime_played) {
+    ani_boot_chime_played = 1;
+    ani_audio_play("boot");
+  }
   //-- Release Arguments
   _FREEARGS();
   //-- Wait The Fade Transition
@@ -3687,7 +3703,10 @@ Value * AROMA_INSTALL(const char * name, State * state, int argc, Expr * argv[])
   ag_setbusy();
   //-- Get Arguments
   _INITARGS();
-  if (a_volkey_mode()) {
+  if (a_volkey_mode() || a_config_only_mode()) {
+    if (!a_volkey_mode()) {
+      ani_audio_play("ok");
+    }
     int vk_ret = avk_run_install(args[0], args[1]);
     _FREEARGS();
     aparse_installpos = func_pos;
@@ -5371,8 +5390,9 @@ Value * AROMA_REQUIRE_NETWORK(const char * name, State * state, int argc, Expr *
   }
 
   aui_ensure_ready();
-  ag_setbusy_withtext("Checking Network / USB-C LAN...");
-  if (ani_net_probe(1, NULL, 0)) {
+  byte in_android = (ag_backend() == 3) ? 1 : 0;
+  ag_setbusy_withtext(in_android ? "Checking Android Network..." : "Checking Network / USB-C LAN...");
+  if (ani_net_probe(in_android ? 0 : 1, NULL, 0)) {
     ani_audio_play("ok");
     return StringValue(strdup("1"));
   }
@@ -5380,24 +5400,37 @@ Value * AROMA_REQUIRE_NETWORK(const char * name, State * state, int argc, Expr *
   while (1) {
     ani_audio_play("warn");
     char body[1024];
-    snprintf(body, sizeof(body),
-             "%s%s"
-             "<b>Status:</b> %s\n\n"
-             "<#EF5350><b>No USB-C LAN / Internet in Recovery!</b></#>\n\n"
-             "If your recovery kernel does not support USB-C Ethernet adapters, "
-             "you <b>MUST</b> install this module in <b>Android App Mode (BOOTMODE=1)</b> "
-             "via <b>Magisk, KernelSU, or APatch Manager</b> where Wi-Fi / Mobile Data is active.\n\n"
-             "Plug in a USB-C LAN adapter and tap <b>Retry USB-C LAN</b>, or tap <b>Abort</b> to reboot into Android.",
-             extra_desc[0] ? extra_desc : "",
-             extra_desc[0] ? "\n\n" : "",
-             ani_net_last_detail());
+    if (in_android) {
+      snprintf(body, sizeof(body),
+               "%s%s"
+               "<b>Status:</b> %s\n\n"
+               "<#EF5350><b>No Internet Connection Detected!</b></#>\n\n"
+               "Please enable <b>Wi-Fi</b> or <b>Mobile Data</b> and tap <b>Retry</b>, or tap <b>Abort</b>.",
+               extra_desc[0] ? extra_desc : "",
+               extra_desc[0] ? "\n\n" : "",
+               ani_net_last_detail());
+    }
+    else {
+      snprintf(body, sizeof(body),
+               "%s%s"
+               "<b>Status:</b> %s\n\n"
+               "<#EF5350><b>No USB-C LAN / Internet in Recovery!</b></#>\n\n"
+               "If your recovery kernel does not support USB-C Ethernet adapters, "
+               "you <b>MUST</b> install this module in <b>Android App Mode (BOOTMODE=1)</b> "
+               "via <b>Magisk, KernelSU, or APatch Manager</b> where Wi-Fi / Mobile Data is active.\n\n"
+               "Plug in a USB-C LAN adapter and tap <b>Retry USB-C LAN</b>, or tap <b>Abort</b> to reboot into Android.",
+               extra_desc[0] ? extra_desc : "",
+               extra_desc[0] ? "\n\n" : "",
+               ani_net_last_detail());
+    }
 
-    byte retry = aw_confirm(NULL, title, body, "@alert", "Retry USB-C LAN", "Abort");
+    byte retry = aw_confirm(NULL, title, body, "@alert",
+                            in_android ? "Retry" : "Retry USB-C LAN", "Abort");
     if (!retry) {
       return StringValue(strdup("0"));
     }
-    ag_setbusy_withtext("Probing USB-C LAN / DHCP...");
-    if (ani_net_probe(1, NULL, 0)) {
+    ag_setbusy_withtext(in_android ? "Checking Android Network..." : "Probing USB-C LAN / DHCP...");
+    if (ani_net_probe(in_android ? 0 : 1, NULL, 0)) {
       ani_audio_play("ok");
       return StringValue(strdup("1"));
     }

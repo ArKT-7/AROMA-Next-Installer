@@ -237,7 +237,7 @@ byte ani_net_probe(byte try_bringup, char * iface_out, size_t iface_sz) {
       snprintf(ani_net_detail_buf, sizeof(ani_net_detail_buf),
                "Online via Mobile Data (%s)", mob);
     }
-    else if (a_volkey_mode()) {
+    else if (a_volkey_mode() || ag_backend() == 3) {
       snprintf(ani_net_iface_buf, sizeof(ani_net_iface_buf), "BOOTMODE=1 (Android)");
       snprintf(ani_net_detail_buf, sizeof(ani_net_detail_buf),
                "Online via Android Network Stack (BOOTMODE=1)");
@@ -253,7 +253,7 @@ byte ani_net_probe(byte try_bringup, char * iface_out, size_t iface_sz) {
   }
 
   /* Recovery bring-up path for USB-C LAN / Ethernet adapters */
-  if (try_bringup && !a_volkey_mode() && wired[0] != '\0') {
+  if (try_bringup && !a_volkey_mode() && ag_backend() != 3 && wired[0] != '\0') {
     ani_net_try_bringup_wired(wired);
     if (ani_net_internet_ok(1600)) {
       snprintf(ani_net_iface_buf, sizeof(ani_net_iface_buf), "%s (USB-C LAN)", wired);
@@ -269,7 +269,7 @@ byte ani_net_probe(byte try_bringup, char * iface_out, size_t iface_sz) {
              "USB-C LAN adapter (%s) detected, but DHCP/Internet failed. Check Ethernet cable or install in Android App Mode (BOOTMODE=1).",
              wired);
   }
-  else if (a_volkey_mode()) {
+  else if (a_volkey_mode() || ag_backend() == 3) {
     snprintf(ani_net_iface_buf, sizeof(ani_net_iface_buf), "none");
     snprintf(ani_net_detail_buf, sizeof(ani_net_detail_buf),
              "Offline in BOOTMODE=1. Please enable Wi-Fi or Mobile Data and retry.");

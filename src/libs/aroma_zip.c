@@ -21,49 +21,65 @@
  *
  */
 
+#include <pthread.h>
 #include "../../libs/minzip/Zip.h"
 #include "../aroma.h"
 
 /*****************************[ GLOBAL VARIABLES ]*****************************/
 static ZipArchive zip;
+static pthread_mutex_t az_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /*********************************[ FUNCTIONS ]********************************/
 //-- AROMA ZIP Init
 byte az_init(const char * filename) {
+  pthread_mutex_lock(&az_lock);
   if (mzOpenZipArchive(filename, &zip) != 0) {
+    pthread_mutex_unlock(&az_lock);
     return 0;
   }
   
   mkdir(AROMA_TMP, 0755);
+  pthread_mutex_unlock(&az_lock);
   return 1;
 }
 
 //-- AROMA ZIP Close
 void az_close() {
+  pthread_mutex_lock(&az_lock);
   mzCloseZipArchive(&zip);
+  pthread_mutex_unlock(&az_lock);
 }
 
 //-- Check ZIP Entry Exists
 byte az_entry_exists(const char * zpath) {
-  return (mzFindZipEntry(&zip, zpath) != NULL) ? 1 : 0;
+  pthread_mutex_lock(&az_lock);
+  byte ok = (mzFindZipEntry(&zip, zpath) != NULL) ? 1 : 0;
+  pthread_mutex_unlock(&az_lock);
+  return ok;
 }
 
 //-- Extract To Memory
 byte az_readmem(AZMEM * out, const char * zpath, byte bytesafe) {
   char z_path[256];
   snprintf(z_path, sizeof(z_path) - 1, "%s", zpath);
+  pthread_mutex_lock(&az_lock);
   const ZipEntry * se = mzFindZipEntry(&zip, z_path);
   
   if (se == NULL) {
+    pthread_mutex_unlock(&az_lock);
     return 0;
   }
   
   out->sz   = se->uncompLen + (bytesafe ? 0 : 1);
   out->data = malloc(out->sz);
+  if (!out->data) {
+    pthread_mutex_unlock(&az_lock);
+    return 0;
+  }
   
-  //memset(out->data,0,out->sz);
   if (!mzReadZipEntry(&zip, se, out->data, se->uncompLen)) {
     free(out->data);
+    pthread_mutex_unlock(&az_lock);
     return 0;
   }
   
@@ -71,14 +87,17 @@ byte az_readmem(AZMEM * out, const char * zpath, byte bytesafe) {
     out->data[se->uncompLen] = '\0';
   }
   
+  pthread_mutex_unlock(&az_lock);
   return 1;
 }
 
 //-- Extract To File
 byte az_extract(const char * zpath, const char * dest) {
+  pthread_mutex_lock(&az_lock);
   const ZipEntry * zdata = mzFindZipEntry(&zip, zpath);
   
   if (zdata == NULL) {
+    pthread_mutex_unlock(&az_lock);
     return 0;
   }
   
@@ -86,10 +105,12 @@ byte az_extract(const char * zpath, const char * dest) {
   int fd = creat(dest, 0755);
   
   if (fd < 0) {
+    pthread_mutex_unlock(&az_lock);
     return 0;
   }
   
   byte ok = mzExtractZipEntryToFile(&zip, zdata, fd);
   close(fd);
+  pthread_mutex_unlock(&az_lock);
   return ok;
 }

@@ -1072,6 +1072,21 @@ int  acslider_getvalue(ACONTROLP ctl);
 void acslider_setvalue(ACONTROLP ctl, int val);
 void acslider_step(ACONTROLP ctl, int delta_steps);
 
+/* ANDROID BOOTMODE=1 SURFACECONTROL + AUDIOTRACK BRIDGE (graph_android.c) */
+unsigned char ag_android_is_booted_env(void);
+unsigned char ag_android_is_active(void);
+unsigned char ag_android_init(int * out_w, int * out_h, int * out_pitch,
+                              unsigned char ** out_map, unsigned char * out_shifts);
+int  ag_android_vrefresh(void);
+unsigned char ag_android_has_tz(void);
+int  ag_android_tz_offset_min(void);
+void ag_android_flush(void);
+unsigned char ag_android_play_pcm(const short * pcm, unsigned int frames,
+                                  unsigned int rate, unsigned int channels);
+void ag_android_keep_awake(void);
+void ag_android_emergency_close(void);
+void ag_android_close(void);
+
 //**********[ AROMA LOGGING ]**********//
 #define _AROMA_DEBUG_TAG "aroma"
 #ifndef _AROMA_NODEBUG

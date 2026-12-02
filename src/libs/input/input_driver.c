@@ -105,6 +105,7 @@ typedef struct {
   char      file[64];        /* Input Device Filename */
   char      name[64];        /* device name */
   byte      down;            /* pressed */
+  byte      grabbed;         /* EVIOCGRAB active (booted Android overlay) */
   int       vkn;             /* Virtual Key Count */
   INDR_VKP  vks;             /* Virtual Keys */
   INDR_POS  p;               /* ABS Position */
@@ -206,6 +207,15 @@ byte INDR_init(AINPUTP me) {
       
       /* Load virtualkeys if there are any */
       if (INDR_init_device(mi, fd, &mi->dev[mi->n])) {
+        /* Exclusively grab touch/key evdev streams in booted Android SurfaceControl mode
+         * so taps and volume keys never leak through to Magisk/KSU/APatch underneath.
+         * Kernel automatically releases EVIOCGRAB on fd close or process exit/crash. */
+        if (ag_backend() == 3 &&
+            (mi->dev[mi->n].devclass & (INDR_DEVCLASS_TOUCH | INDR_DEVCLASS_MULTITOUCH | INDR_DEVCLASS_KEYBOARD))) {
+          if (ioctl(fd, EVIOCGRAB, 1) == 0) {
+            mi->dev[mi->n].grabbed = 1;
+          }
+        }
         /* Dump Device Information */
         INDR_dumpdev(&mi->dev[mi->n]);
         /* Set Pooling Data and Monitor it */
@@ -278,6 +288,12 @@ void INDR_release(AINPUTP me) {
       mi->dev[mi->n].vkn = 0;
     }
     
+    /* Release EVIOCGRAB if active */
+    if (mi->dev[mi->n].grabbed) {
+      ioctl(mi->fds[mi->n].fd, EVIOCGRAB, 0);
+      mi->dev[mi->n].grabbed = 0;
+    }
+
     /* Close FD */
     close(mi->fds[mi->n].fd);
   }

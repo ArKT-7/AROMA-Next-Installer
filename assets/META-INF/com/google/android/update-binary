@@ -1,7 +1,8 @@
 #!/sbin/sh
 # AROMA-Next Installer - Universal Multi-Arch Recovery & Root-App Dispatcher
 # - Custom Recovery (BOOTMODE=0): Full 60-120Hz Touch GUI (arm64 / arm32)
-# - Booted Android  (BOOTMODE=1): Automatic native Volume Key Selector from the same aroma-config
+# - Booted Android  (BOOTMODE=1): Full 60-120Hz Touch GUI + AudioTrack via SurfaceControl
+#                                 (with automatic Volume Key Selector fallback on Android <10 / headless)
 # - Recovery Display Lock (EXIT 77): Automatic fallback to native Volume Key Selector
 #
 # Arguments: $1 = API version, $2 = OUTFD pipe fd, $3 = ZIP path
@@ -90,11 +91,25 @@ run_fallback_installer() {
   exit 1
 }
 
-# Booted Android (BOOTMODE=1): Hand off to magisk-installer -> customize.sh
-# (customize.sh invokes aroma_run_config_if_needed -> native AROMA Volume Key Selector!)
+# Booted Android (BOOTMODE=1):
+# - Magisk / KernelSU / APatch modules (with magisk-installer / customize.sh):
+#   hand off to magisk-installer -> customize.sh -> aroma_run_config_if_needed (Android Touch GUI + AudioTrack!)
+# - Standalone / Recovery-style ZIPs (Demo, Filemanager, AnyKernel3, Root-AIO, DFE-RO2RW):
+#   launch aroma_installer directly with --android-gui (full Touch GUI + AudioTrack, VolKey fallback)!
 if [ "$BOOTMODE" = "true" ]; then
   ui_print "- AROMA-Next: Booted Android detected (BOOTMODE=1)"
-  ui_print "- Switching aroma-config to native Volume Key Selector mode..."
+  unzip -o "$ZIPFILE" "META-INF/com/google/android/magisk-installer" -d "$TMPDIR" >/dev/null 2>&1
+  if [ -f "$TMPDIR/META-INF/com/google/android/magisk-installer" ]; then
+    ui_print "- Launching AROMA-Next Android Touch GUI (with VolKey fallback)..."
+    chmod 755 "$TMPDIR/META-INF/com/google/android/magisk-installer"
+    exec sh "$TMPDIR/META-INF/com/google/android/magisk-installer" "$1" "$2" "$3"
+  fi
+  extract_aroma_bin
+  if [ -n "$BIN_PATH" ] && [ -x "$BIN_PATH" ]; then
+    ui_print "- Launching AROMA-Next Android Touch GUI (SurfaceControl + AudioTrack)..."
+    "$BIN_PATH" --android-gui "$1" "$2" "$3"
+    exit $?
+  fi
   run_fallback_installer "$1" "$2" "$3"
 fi
 

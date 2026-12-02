@@ -116,6 +116,7 @@ include $(CLEAR_VARS)
     src/libs/aroma_audio.c \
     src/libs/aroma_freetype.c \
     src/libs/aroma_graph.c \
+    src/libs/graph_android.c \
     src/libs/graph_drm.c \
     src/libs/aroma_input.c \
     src/libs/aroma_languages.c \

@@ -43,7 +43,7 @@ static long long ag_now_us(void) {
 
 /*****************************[ GLOBAL VARIABLES ]*****************************/
 static int                             ag_fb   = -1;      //-- FrameBuffer Handler
-static byte                            ag_display_backend = 0; //-- 0=none, 1=fbdev, 2=drm
+static byte                            ag_display_backend = 0; //-- 0=none, 1=fbdev, 2=drm, 3=android
 static dword                           ag_fbsz = 0;
 static word              *             ag_fbuf = NULL;    //-- FrameBuffer Direct Memory
 static byte              *             ag_fbuf32 = NULL;
@@ -482,6 +482,47 @@ static byte ag_init_drm() {
   return 1;
 }
 
+static byte ag_init_android() {
+  int w = 0, h = 0, pitch = 0;
+  byte * map = NULL;
+  byte shifts[4] = {0, 8, 16, 24};
+  if (!ag_android_init(&w, &h, &pitch, &map, shifts)) {
+    return 0;
+  }
+
+  memset(&ag_fbf, 0, sizeof(ag_fbf));
+  memset(&ag_fbv, 0, sizeof(ag_fbv));
+  ag_fbv.xres           = (uint32_t) w;
+  ag_fbv.yres           = (uint32_t) h;
+  ag_fbv.bits_per_pixel = 32;
+  ag_fbf.line_length    = (uint32_t) pitch;
+  ag_fbf.smem_len       = (uint32_t) (pitch * h);
+
+  ag_32     = 1;
+  agclp     = 4;
+  ag_fbsz   = (dword)(w * h * 4);
+  ag_fbuf32 = map;
+  ag_bf32   = (dword *) malloc(ag_fbsz);
+  ag_bz32   = (dword *) malloc(ag_fbsz);
+  memset(ag_bf32, 0, ag_fbsz);
+  memset(ag_bz32, 0, ag_fbsz);
+
+  colorspace_positions[0] = shifts[0];
+  colorspace_positions[1] = shifts[1];
+  colorspace_positions[2] = shifts[2];
+  colorspace_positions[3] = shifts[3];
+
+  ag_canvas(&ag_c, w, h);
+  ag_prev16 = (word *) calloc((size_t) w * (size_t) h, sizeof(word));
+  ag_dp = (int) floor(min(w, h) / 160.0);
+  if (ag_dp < 1) {
+    ag_dp = 1;
+  }
+  ag_blank(NULL);
+  ag_display_backend = 3;
+  return 1;
+}
+
 //-- INITIALIZING AMARULLZ GRAPHIC
 byte ag_init() {
   if (ag_display_backend != 0) {
@@ -490,7 +531,10 @@ byte ag_init() {
 
   const char * pref = getenv("AROMA_DISPLAY");
   byte ok = 0;
-  if (pref && strcmp(pref, "drm") == 0) {
+  if (pref && strcmp(pref, "android") == 0) {
+    ok = ag_init_android();
+  }
+  else if (pref && strcmp(pref, "drm") == 0) {
     ok = ag_init_drm();
     if (!ok) {
       ok = ag_init_fbdev();
@@ -498,6 +542,10 @@ byte ag_init() {
   }
   else if (pref && strcmp(pref, "fbdev") == 0) {
     ok = ag_init_fbdev();
+  }
+  else if (ag_android_is_booted_env()) {
+    /* Booted Android (BOOTMODE=1): SurfaceFlinger owns DRM/fbdev; use SurfaceControl bridge */
+    ok = ag_init_android();
   }
   else {
     ok = ag_init_fbdev();
@@ -507,7 +555,7 @@ byte ag_init() {
   }
 
   if (!ok) {
-    LOGE("GRAPH ERROR: Neither fbdev nor DRM/KMS display backend could be initialized\n");
+    LOGE("GRAPH ERROR: No display backend (fbdev/DRM/Android SurfaceControl) could be initialized\n");
     return 0;
   }
 
@@ -738,7 +786,7 @@ void ag_close() {
     if (ag_rot != 0) {
       ag_set_rotation(0);
     }
-    int fadesz = acfg()->fadeframes;
+    int fadesz = (ag_display_backend == 3) ? 0 : acfg()->fadeframes;
     
     if (fadesz > 0) {
       CANVAS cbg;
@@ -775,7 +823,7 @@ void ag_close() {
         );
         ag_draw(NULL, &tmpb, 0, 0);
         ag_sync();
-        if (ag_display_backend != 2) {
+        if (ag_display_backend != 2 && ag_display_backend != 3) {
           usleep(8000);
         }
       }
@@ -783,9 +831,11 @@ void ag_close() {
       ag_ccanvas(&cbg);
     }
     
-    ag_draw(&ag_c, &ag_recovery, 0, 0);
+    if (ag_display_backend != 3) {
+      ag_draw(&ag_c, &ag_recovery, 0, 0);
+      ag_sync();
+    }
     ag_ccanvas(&ag_recovery);
-    ag_sync();
   }
   
   if (ag_32 == 1) {
@@ -827,7 +877,10 @@ void ag_close() {
     ag_prev16 = NULL;
   }
   ag_ccanvas(&ag_c);
-  if (ag_display_backend == 2) {
+  if (ag_display_backend == 3) {
+    ag_android_close();
+  }
+  else if (ag_display_backend == 2) {
     ag_drm_close();
   }
   else if (ag_fb >= 0) {
@@ -1257,7 +1310,10 @@ void ag_setcaret(int x, int y, int h) {
   ag_caret[3] = 1;
 }
 static void ag_flush_backend(void) {
-  if (ag_display_backend == 2) {
+  if (ag_display_backend == 3) {
+    ag_android_flush();
+  }
+  else if (ag_display_backend == 2) {
     ag_drm_flush();
   }
   else if (ag_fb >= 0) {
@@ -1402,7 +1458,7 @@ static void * ag_sync_fade_thread(void * cookie) {
           memcpy(ag_b, blendbuf, ag_fbsz);
           ag_refreshrate();
         }
-        if (ag_display_backend != 2) {
+        if (ag_display_backend != 2 && ag_display_backend != 3) {
           usleep(8000);
         }
       }

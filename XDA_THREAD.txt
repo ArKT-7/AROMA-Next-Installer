@@ -1,6 +1,6 @@
 [CENTER][SIZE=6][B][COLOR=#0099CC]AROMA[/COLOR]-Next-Installer ([COLOR=#0099CC]ANI[/COLOR]) & Filemanager ([COLOR=#00AA55]ANF[/COLOR])[/B][/SIZE]
-[SIZE=3]The Classic Android Touch Installer — Completely Reborn for [B][COLOR=#0099CC]Android 10–17+[/COLOR][/B], Modern Recoveries & [B][COLOR=#00AA55]Magisk / KernelSU / APatch[/COLOR][/B][/SIZE]
-[COLOR=#7F8C8D][I]Material 3 AMOLED UI • One ZIP for Recovery Touch + Root App Volume Keys • Touch Sliders & Keyboard • Saved Presets • USB-C LAN • Built-In Bootloop-Saver & Boot Backup[/I][/COLOR][/CENTER]
+[SIZE=3]The Classic Android Touch Installer — Completely Reborn for [B][COLOR=#0099CC]Android 10–17+[/COLOR][/B], Modern Recoveries & [B][COLOR=#00AA55]LIVE Touch GUI inside Magisk / KernelSU / APatch![/COLOR][/B][/SIZE]
+[COLOR=#7F8C8D][I]Native Material 3 Touch GUI + Stereo Speaker Audio in Root Apps (BOOTMODE=1) & Recovery (BOOTMODE=0) • Full Landscape Rotation • 5 Live Sound Packs • Touch Sliders & Keyboard • Built-In Bootloop-Saver & Boot Backup[/I][/COLOR][/CENTER]
 
 [CENTER][COLOR=#555555]━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[/COLOR][/CENTER]
 
@@ -12,7 +12,7 @@ Remember flashing a ROM, kernel, or mod in Recovery and tapping through a clean 
 [SIZE=5][B][COLOR=#00AA55]What's New Since the Original 2013 AROMA Installer?[/COLOR][/B][/SIZE]
 [LIST]
 [*][B][COLOR=#0099CC]Works on Modern Android (Android 10–17+, 64-bit & 32-bit):[/COLOR][/B] Smooth 60–120Hz display & OLED touch support on [B]TWRP[/B], [B]OrangeFox[/B], [B]AERA Recovery[/B], and [B]PitchBlack[/B] — plus an automatic [B]Display Watchdog & Crash Guard[/B] so your recovery never freezes on a black screen.
-[*][B][COLOR=#E67E22]One ZIP Works Everywhere (Recovery Touch + Root App Volume Keys):[/COLOR][/B] Flash in Custom Recovery for the full Touch GUI, OR flash inside [B]Magisk, KernelSU, or APatch[/B] and ANI automatically switches to a clean built-in [B]Volume Key Menu[/B] — same options, zero duplicate installers!
+[*][B][COLOR=#E67E22]FULL Touch GUI Directly Inside Magisk, KernelSU & APatch (Bye-Bye Volume Keys!):[/COLOR][/B] Flash in Custom Recovery [B]OR directly inside your Android Root App (BOOTMODE=1)[/B] — ANI launches its [B]exact same 60–120Hz Material 3 Touch GUI + Stereo Speaker Audio[/B] right on top of Android 10–17+ using a tiny 6 KB embedded [ICODE]SurfaceControl[/ICODE] + [ICODE]AudioTrack[/ICODE] bridge (zero extra app required, exclusive touch capture so nothing leaks to apps underneath!). On Android <10 or headless installs, it automatically falls back to the built-in Volume Key Selector.
 [*][B][COLOR=#9B59B6]Material 3 AMOLED Look & Live Personalization (Saved Automatically!):[/COLOR][/B] Pure OLED Black Material 3 theme + [B]7 classic themes[/B], [B]8 live Accent Colors[/B], [B]7 modern fonts[/B] ([I]Google Sans[/I] default), [B]5 smooth transitions[/B], and a punch-hole-safe [B]Top Status Bar[/B] (Clock + Slot A/B + Battery). Open [B]3-Dot → Appearance[/B] anytime to preview live with 1 tap — your settings are remembered automatically!
 [*][B][COLOR=#0099CC]Brand-New Interactive Controls & Saved Presets:[/COLOR][/B]
   [LIST]
@@ -27,7 +27,7 @@ Remember flashing a ROM, kernel, or mod in Recovery and tapping through a clean 
   [*][B]Color-Highlighted Log Viewer:[/B] Read [ICODE]recovery.log[/ICODE], live kernel [ICODE]dmesg[/ICODE], and crash logs ([ICODE]pstore[/ICODE]) with red/amber error highlighting, or export all logs in 1 tap.
   [*][B]Full File Manager, ZIP Inspector & Quick Reboot:[/B] Copy/Move/Rename/Chmod/Edit files, inspect or extract [ICODE].zip[/ICODE] archives, test USB-C LAN, or reboot straight to System, Recovery, Bootloader, or Fastbootd.
   [/LIST]
-[*][B][COLOR=#9B59B6]Hardware & Comfort Upgrades:[/COLOR][/B] OLED-safe [B]Screen Brightness Slider[/B], [B]Pixel & Qualcomm Haptics[/B], [B]5 Live UI Sound Packs[/B] ([I]AROMA-Next Signature, Google Pixel, MIUI Nature, Razer Gaming, Console Retro[/I] — native [ICODE].ogg[/ICODE]/[ICODE].wav[/ICODE] + USB-C Audio Hotplug!), [B]Full-Screen Landscape Rotation[/B] ([ICODE]0° / 90° / 180° / 270°[/ICODE] via Appearance or hold [B]Vol+ & Vol-[/B] 3s), crisp [B]Lossless PNG Screenshots[/B] ([B]Vol-Down + Power[/B]), and [B]Automatic Install Logs[/B] saved to [ICODE]/sdcard/ANI/[/ICODE].
+[*][B][COLOR=#9B59B6]Hardware & Comfort Upgrades:[/COLOR][/B] OLED-safe [B]Screen Brightness Slider[/B], refined [B]Pixel & Qualcomm Haptics[/B], [B]5 Live UI Sound Packs[/B] ([I]AROMA-Next Signature, Google Pixel, MIUI Nature, Razer Gaming, Console Retro[/I] — plays live out of your [B]Android Stereo Speakers ([ICODE]AudioTrack[/ICODE])[/B] in [ICODE]BOOTMODE=1[/ICODE] and via ALSA / USB-C Audio Hotplug in Recovery!), [B]Full-Screen Landscape Rotation[/B] ([ICODE]0° / 90° / 180° / 270°[/ICODE] — keeps the Appearance menu open as you rotate!), accurate local status-bar clock, crisp [B]Lossless PNG Screenshots[/B] ([B]Vol-Down + Power[/B]), and [B]Automatic Install Logs[/B] saved to [ICODE]/sdcard/ANI/[/ICODE].
 [*][B][COLOR=#E67E22]USB-C LAN Internet Support for Online Modules:[/COLOR][/B] Online modules can use a [B]USB-C Ethernet adapter[/B] directly inside Recovery — and if a recovery doesn't support USB-C LAN, ANI clearly warns you to install in [B]Android App Mode (BOOTMODE=1)[/B] via Magisk / KernelSU / APatch instead.
 [/LIST]
 
@@ -58,13 +58,13 @@ Every release includes [B]4 ready-to-flash ZIPs[/B] (64-bit & 32-bit combined):
 [LIST]
 [*][B][COLOR=#E67E22]AROMA-Next-Demo.zip[/COLOR] (Try Everything Safely):[/B] Interactive tour of all Themes, Accents, Fonts, Transitions, Touch Slider, Touch Keyboard Text Input, Pre-Flash Summary, Filemanager & simulated install. [B]Makes zero changes to your device![/B]
 [*][B][COLOR=#9B59B6]AROMA-Next-Filemanager.zip[/COLOR] (Standalone Rescue Toolkit):[/B] Boots directly into [B]ANF[/B] — manage Magisk/KSU/APatch modules, Bootloop-Saver, 1-tap Boot/Init_Boot/DTBO backup, highlighted log viewer, ZIP inspector, file browser & Quick Reboot.
-[*][B][COLOR=#00AA55]AROMA-Next-Magisk-Template.zip[/COLOR] (For Module Developers):[/B] Ready-to-use Dual-Mode template — write one config and get both Recovery Touch GUI and Root App Volume Key menus automatically.
+[*][B][COLOR=#00AA55]AROMA-Next-Magisk-Template.zip[/COLOR] (For Module Developers):[/B] Ready-to-use Universal template — write one [ICODE]aroma-config[/ICODE] and get the [B]full Touch GUI + Stereo Audio[/B] in both Custom Recovery AND Magisk / KernelSU / APatch Manager (with automatic VolKey fallback)!
 [*][B][COLOR=#0099CC]AROMA-Next-Installer.zip[/COLOR] (For ROM / Kernel Developers):[/B] Clean, minimal base installer template for custom ROMs, kernels & flashable mods.
 [/LIST]
 
 [B][COLOR=#00AA55]Verified Devices & Recoveries:[/COLOR][/B]
 [LIST]
-[*][B]Google Pixel 7 Pro[/B] ([ICODE]cheetah[/ICODE], Android 16/17) — OrangeFox R12.0
+[*][B]Google Pixel 7 Pro[/B] ([ICODE]cheetah[/ICODE], Android 16/17) — OrangeFox R12.0 [B]+ Live BOOTMODE=1 Android 17 Touch GUI & Stereo Speakers[/B]
 [*][B]OnePlus 15[/B] [I](+ Qualcomm [ICODE]msm_drm[/ICODE] devices)[/I] — [B]AERA Recovery[/B] (incl. opt-in host-side Frame Mirror screen recording)
 [/LIST]
 [COLOR=#7F8C8D][I]Tested on another device or recovery? Share your feedback or [ICODE]/sdcard/ANI/[/ICODE] log in this thread![/I][/COLOR]

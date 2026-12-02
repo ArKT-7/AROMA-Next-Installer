@@ -200,8 +200,8 @@ int vibrate(int timeout_ms) {
   }
 
   int scaled = (int) round((float) timeout_ms * vibrate_rate);
-  if (scaled < 10) {
-    scaled = (timeout_ms < 10) ? timeout_ms : 10;
+  if (scaled < 8) {
+    scaled = (timeout_ms < 8) ? timeout_ms : 8;
   }
   if (scaled > 500) {
     scaled = 500;
@@ -218,14 +218,14 @@ int vibrate(int timeout_ms) {
     eff.replay.delay  = 0;
     if (ani_haptic_tier == 1) {
       eff.type = FF_RUMBLE;
-      eff.u.rumble.strong_magnitude = 0x6000;
-      eff.u.rumble.weak_magnitude   = 0x4000;
+      eff.u.rumble.strong_magnitude = 0x3C00;
+      eff.u.rumble.weak_magnitude   = 0x2800;
     }
     else {
       eff.type = FF_PERIODIC;
       eff.u.periodic.waveform  = FF_SINE;
       eff.u.periodic.period    = 6;      /* ~166 Hz crisp LRA resonance */
-      eff.u.periodic.magnitude = 0x5000;
+      eff.u.periodic.magnitude = 0x2C00; /* Subtle crisp LRA tap */
       eff.u.periodic.offset    = 0;
       eff.u.periodic.phase     = 0;
     }
@@ -525,6 +525,9 @@ int ui_wait_key() {
   }
   
   pthread_mutex_unlock(&key_queue_mutex);
+  if (ag_backend() == 3 && key != atouch_message_code) {
+    ag_android_keep_awake();
+  }
   return key;
 }
 

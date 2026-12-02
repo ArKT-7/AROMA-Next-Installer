@@ -4,6 +4,26 @@ All notable changes in **AROMA-Next-Installer** are documented per release below
 
 ---
 
+## [V26.12-RC3] — 2026-12-02
+
+### 🚀 Breakthrough Feature: Full Native Touch GUI + Stereo Speaker Audio Inside Booted Android (`BOOTMODE=1` — Magisk / KernelSU / APatch!)
+- **Bye-bye mandatory Volume-Key menus!** Flashing *any* AROMA-Next ZIP inside **Magisk Manager**, **KernelSU / Next / SukiSU**, or **APatch Manager** on **Android 10–17+ (API 29–37+)** now launches the **full 60–120Hz Material 3 Touch GUI + Stereo Speaker Audio** directly on top of Android — with zero companion app required!
+- **Embedded 6.8 KB Pure-Public-API Android Bridge (`android-bridge/src/com/aroma/next/AniBridge.java`, `src/libs/ani_bridge_dex.h`, `src/libs/graph_android.c`):**
+  - Embedded directly inside `aroma_installer` so every existing & downstream `aroma-next-action` project gets Android Touch GUI automatically without bundling extra files.
+  - Presents a top-layer `SurfaceControl` (`PixelFormat.RGBA_8888`, ~3–4 ms per 1440×3120 frame on Pixel 7 Pro / Android 17), maps a shared `mmap` framebuffer, and queries real panel metrics & refresh rate via `DisplayManagerGlobal`.
+  - Plays all **5 UI Sound Packs** (`.ogg` & `.wav` + Boot-Chime + interactive feedback) natively through Android's **`AudioTrack`** (`USAGE_MEDIA` + `CONTENT_TYPE_SONIFICATION`) straight out of internal stereo speakers (verified live on Pixel 7 Pro Tensor AoC `AMixSPKR`!).
+  - **Exclusive Input Capture (`EVIOCGRAB` in `src/libs/input/input_driver.c`):** Exclusively grabs touchscreen & key `evdev` streams while ANI is open so zero taps or volume clicks leak to Magisk/KSU/APatch underneath — automatically released by the kernel on exit or crash, plus `IPowerManager.userActivity` keep-awake heartbeats and async-signal-safe crash teardown.
+  - **Zero-Failure In-Process Fallback (`src/main/aroma.c`, `aroma-mod-lib.sh`, `assets/.../update-binary`):** Automatically falls back to the native Volume Key Selector on Android <10, screen-off/headless installs, or when `AROMA_FORCE_VOLKEY=1` / `--preset` is set. Restores `BOOTCLASSPATH` from `/init.environ.rc` automatically when launched from stripped `ksud`/`apd` environments.
+
+### Polish & Fixes
+- **Accurate Local Status-Bar Clock & Log Timestamps (`AniBridge.java`, `graph_android.c`, `aroma_ui.c`, `aroma_log.c`):** Passes exact device timezone offset (including DST) from Android `TimeZone.getDefault()` to ANI (`TZ` + `gmtime_r`) so the top status bar clock and `/sdcard/ANI/` logs always display exact local time worldwide instead of UTC.
+- **Stay-Open Appearance Menu on Screen Rotation (`src/controls/aroma_controls.c`):** Rotating the screen via `3-Dot → Appearance → Screen Rotation` (or `Vol+` + `Vol-` 3s hold) now redraws the active screen in the new orientation and immediately re-opens the Appearance menu in place so you can cycle `0° → 90° → 180° → 270°` effortlessly.
+- **Refined Subtle Haptic Feedback (`src/libs/aroma_input.c`):** Tuned `FF_PERIODIC` (`0x5000` → `0x2C00`, 8 ms min floor) and `FF_RUMBLE` (`0x6000`/`0x4000` → `0x3C00`/`0x2800`) for crisper, gentler tactile taps on Pixel `cs40l26` LRA and Qualcomm haptic motors.
+- **Thread-Safe ZIP Resource Reads (`src/libs/aroma_zip.c`):** Added `pthread_mutex_t` synchronization to `az_readmem`, `az_extract`, and `az_entry_exists` to prevent concurrent `lseek` races between the UI thread and background audio decoding thread.
+- **Single Boot-Chime Per Launch (`src/main/aroma_ui.c`):** Deduplicated `boot` chime across `splash()` + `anisplash()` so scripts containing both play the boot chime cleanly once.
+
+---
+
 ## [V26.12-RC2] — 2026-12-02
 
 ### Added & Improved

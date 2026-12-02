@@ -838,11 +838,23 @@ byte aw_setfocus(AWINDOWP win, ACONTROLP ctl) {
   return 0;
 }
 
+//-- Forward declaration for keeping Appearance Hub open across live screen rotation
+static byte aw_reopen_appearance = 0;
+static byte aw_themes_submenu(AWINDOWP parent);
+
 //-- Dispatch Messages
 dword aw_dispatch(AWINDOWP win) {
   dword msg;
   int i;
   // ui_clear_key_queue();
+
+  if (!on_dialog_window && aw_reopen_appearance) {
+    aw_reopen_appearance = 0;
+    byte resmenu = aw_themes_submenu(win);
+    if (resmenu == 3) {
+      return aw_msg(7, 0, 0, 0);
+    }
+  }
   
   while (1) {
     //-- Wait For Event
@@ -2797,6 +2809,7 @@ static byte aw_themes_submenu(AWINDOWP parent) {
       dword msg = aw_dispatch(hWin);
       switch (aw_gm(msg)) {
         case 5:  ondispatch = 0; break;
+        case 7:  pick = 9; ondispatch = 0; break;
         case 15: pick = 1; ondispatch = 0; break;
         case 19: pick = 4; ondispatch = 0; break;
         case 16: pick = 2; ondispatch = 0; break;
@@ -2841,7 +2854,13 @@ static byte aw_themes_submenu(AWINDOWP parent) {
       vibrate(15);
       ani_audio_play("tap");
       any_changed = 1;
-      keep_hub = 0; /* Immediately redraw active wizard/ANF screen in new orientation! */
+      aw_reopen_appearance = 1;
+      keep_hub = 0; /* Redraw active screen in new orientation and keep Appearance Hub open! */
+    }
+    else if (pick == 9) {
+      any_changed = 1;
+      aw_reopen_appearance = 1;
+      keep_hub = 0;
     }
     else {
       keep_hub = 0;

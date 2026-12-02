@@ -239,11 +239,16 @@ aroma_run_config_if_needed() {
 
   export AROMA_TMP="$prop_dir"
 
-  # Use Magisk OUTFD recovery protocol when available; plain stdout in KernelSU / APatch
+  # Launch native Android Touch GUI (SurfaceControl + AudioTrack) by default in BOOTMODE=1 on Android 10+,
+  # with automatic zero-failure in-process fallback to Volume Key Selector (or when AROMA_FORCE_VOLKEY=1 / --preset).
+  local mode_flag="--android-gui"
+  if [ "$AROMA_FORCE_VOLKEY" = "1" ] || [ "$AROMA_VOLKEY" = "1" ] || [ -n "$AROMA_PRESET" ]; then
+    mode_flag="--volkey"
+  fi
   if [ -n "$OUTFD" ] && [ -e "/proc/self/fd/$OUTFD" ] && [ "$KSU" != "true" ] && [ "$APATCH" != "true" ]; then
-    "$bin_path" --volkey --config-only 3 "$OUTFD" "$ZIPFILE"
+    "$bin_path" "$mode_flag" --config-only 3 "$OUTFD" "$ZIPFILE"
   else
-    "$bin_path" --volkey --config-only --plain 3 1 "$ZIPFILE"
+    "$bin_path" "$mode_flag" --config-only --plain 3 1 "$ZIPFILE"
   fi
   local rc=$?
   rm -rf "$work" 2>/dev/null || true
