@@ -4,6 +4,16 @@
 
 [CENTER][COLOR=#555555]━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[/COLOR][/CENTER]
 
+[CENTER][SIZE=5][B][COLOR=#E67E22]🚀 BREAKTHROUGH IN V26.12-RC4: FULL TOUCH GUI + STEREO AUDIO DIRECTLY INSIDE MAGISK, KERNELSU & APATCH![/COLOR][/B][/SIZE][/CENTER]
+[B]Bye-bye Volume-Key menus forever![/B] Flash [B]ANY[/B] AROMA-Next ZIP — [B]Root Modules[/B], [B]AnyKernel3 Custom Kernels[/B], [B][ICODE]AROMA-Next-Demo.zip[/ICODE][/B], [B][ICODE]AROMA-Next-Filemanager.zip[/ICODE][/B], or [B]DFE+RO2RW[/B] — directly inside [B][COLOR=#00AA55]Magisk, KernelSU, or APatch Manager[/COLOR][/B] on [B]Android 10–17+[/B] and the [B]exact same 60–120Hz Material 3 Touch GUI + Stereo Speaker Sound Packs[/B] launches right over Android!
+[LIST]
+[*][B]Zero companion app & zero stub modules[/B] (auto-cleaned via our Universal Root-App Bridge in [ICODE]aroma-next-action@v1[/ICODE]).
+[*][B]1-Tap Automatic Recovery Handover ([ICODE]handover_to_recovery()[/ICODE]):[/B] Configure Recovery-required mods (like live [ICODE]super[/ICODE] / RO2RW writes) in Android's Touch GUI → 1 tap reboots into TWRP/OrangeFox/AERA and flashes all saved choices automatically via [ICODE]openrecoveryscript[/ICODE]!
+[*][B]Automatic Volume-Key fallback[/B] stays built-in for Android <10, headless ADB installs, and [ICODE]--preset[/ICODE] automation.
+[/LIST]
+
+[CENTER][COLOR=#555555]━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[/COLOR][/CENTER]
+
 [SIZE=5][B][COLOR=#0099CC]What is AROMA-Next?[/COLOR][/B][/SIZE]
 Remember flashing a ROM, kernel, or mod in Recovery and tapping through a clean touch wizard instead of editing config files? That was the original [B]AROMA Installer (2013)[/B] — until modern 64-bit phones and newer recoveries broke it.
 

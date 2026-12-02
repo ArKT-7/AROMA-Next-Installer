@@ -18,6 +18,11 @@
 
 ### What is AROMA-Next?
 
+> [!IMPORTANT]
+> ### 🚀 BREAKTHROUGH IN `V26.12-RC4`: Full 60–120Hz Touch GUI + Stereo Speaker Audio Directly Inside Magisk, KernelSU & APatch!
+> **Bye-bye Volume-Key menus forever!** Starting with **`V26.12-RC4`**, flashing **ANY** AROMA-Next ZIP — **Root Modules, AnyKernel3 Custom Kernels, `AROMA-Next-Demo.zip`, `AROMA-Next-Filemanager.zip`, or `ANI-DFE-RO2RW`** — directly inside **Magisk, KernelSU, or APatch Manager** on **Android 10–17+** opens the **exact same full 60–120Hz Material 3 Touch GUI + Stereo Speaker UI Sounds** right over Android (zero extra app, zero leftover stub module!).
+> And for Recovery-only tasks (like live `super` writes or Custom ROMs), **`handover_to_recovery()`** saves your Android Touch GUI choices, reboots into Custom Recovery via `openrecoveryscript`, and **flashes automatically with zero extra taps!**
+
 Remember flashing a ROM, kernel, or mod in recovery and choosing every option through a clean touch wizard instead of editing files or guessing scripts? That was **AROMA Installer** (2013) — until modern 64-bit Android phones and newer recoveries broke it.
 
 **AROMA-Next-Installer (`ANI`)** brings that experience back for **Android 10–17+** — faster, safer, redesigned in **Material 3 AMOLED**, and paired with the built-in **AROMA-Next-Filemanager (`ANF`)** recovery rescue toolkit.
@@ -145,7 +150,7 @@ Grab the latest release from the [**GitHub Releases**](https://github.com/Miusto
 | :--- | :--- | :--- |
 | **`AROMA-Next-Demo.zip`** | **Anyone Curious to Try `ANI`** | Safe interactive tour of every feature — Themes, Accents, Fonts, Transitions, Touch Slider, Touch Keyboard Text Input, Pre-Flash Summary, Filemanager & simulated install. **Modifies nothing on your phone!** |
 | **`AROMA-Next-Filemanager.zip`** | **Every Root / Recovery User** | Standalone recovery rescue tool (`ANF`) — manage root modules, fix bootloops in 1 tap, back up `boot`/`init_boot`/`dtbo`, inspect logs, browse files & ZIPs, or quick-reboot. |
-| **`AROMA-Next-Magisk-Template.zip`** | **Magisk / KernelSU / APatch Devs** | Ready-to-use module starter: write **one** config and get both the Recovery Touch GUI **and** automatic Volume Key menus inside root manager apps. |
+| **`AROMA-Next-Magisk-Template.zip`** | **Magisk / KernelSU / APatch Devs** | Ready-to-use module starter: write **one** config and get the **exact same 60–120Hz Material 3 Touch GUI + Stereo Speaker Audio** in both Custom Recovery **and** Magisk / KernelSU / APatch Manager (with automatic Volume-Key fallback on Android <10 / headless). |
 | **`AROMA-Next-Installer.zip`** | **ROM / Kernel / Mod Devs** | Clean, minimal base installer template for custom ROMs, kernels, or traditional flashable mods. |
 
 > **Everyday Shortcuts Inside Any `ANI` ZIP:**
@@ -186,7 +191,7 @@ All of these projects are built automatically with **[`Miustone/aroma-next-actio
 | **[`ANI-Debloater`](https://github.com/Miustone/ANI-Debloater)** | Dynamic Systemless Debloater with live app discovery & safety risk tiers |
 | **[`ANI-DeviceTree-Forge`](https://github.com/Miustone/ANI-DeviceTree-Forge)** | On-device partition & metadata dumper for building Custom ROM / Recovery device trees |
 | **[`AROMA-Next-AnyKernel3`](https://github.com/Miustone/AROMA-Next-AnyKernel3)** | Official **AnyKernel3** custom kernel template (Android 10–16+ GKI 2.0 & Non-GKI) |
-| **[`NLSound`](https://github.com/Miustone/NLSound)** | Hi-Fi audio tuning module showcasing Recovery Touch GUI + Root App Volume Keys from one config |
+| **[`NLSound`](https://github.com/Miustone/NLSound)** | Hi-Fi audio tuning module with full 60–120Hz Material 3 Touch GUI + Stereo Audio in both Recovery & Root Apps from one config |
 
 ---
 
