@@ -350,7 +350,7 @@ static void * aroma_install_package(void * cookie) {
 }
 static void * ac_progressthread(void * cookie) {
   //-- COLORS
-  dword hl1 = ag_calchighlight(acfg()->selectbg, acfg()->selectbg_g);
+  colorpair hl1 = ag_calchighlight(acfg()->selectbg, acfg()->selectbg_g);
   byte sg_r = ag_r(acfg()->progressglow);
   byte sg_g = ag_g(acfg()->progressglow);
   byte sg_b = ag_b(acfg()->progressglow);
@@ -431,7 +431,7 @@ static void * ac_progressthread(void * cookie) {
     
     if (!atheme_draw("img.prograss.fill", ai_cv, ai_prog_ox, ai_prog_oy, curr_prog_w, ai_prog_oh)) {
       ag_roundgrad(ai_cv, ai_prog_x, ai_prog_y, ai_progress_w, ai_prog_h, acfg()->selectbg, acfg()->selectbg_g, ai_prog_r);
-      ag_roundgrad_ex(ai_cv, ai_prog_x, ai_prog_y, ai_progress_w, ceil((ai_prog_h) / 2.0), LOWORD(hl1), HIWORD(hl1), ai_prog_r, 2, 2, 0, 0);
+      ag_roundgrad_ex(ai_cv, ai_prog_x, ai_prog_y, ai_progress_w, ceil((ai_prog_h) / 2.0), AG_LO_COLOR(hl1), AG_HI_COLOR(hl1), ai_prog_r, 2, 2, 0, 0);
       
       if (issmall >= 0) {
         ag_draw_ex(ai_cv, ai_bg, ai_prog_x + issmall, ai_prog_oy, ai_prog_x + issmall, ai_prog_oy, (ai_prog_r * 2), ai_prog_oh);
@@ -538,15 +538,15 @@ void aroma_init_install(
   ai_prog_oy += py;
   ai_prog_or = ai_prog_oh / 2;
   //-- Draw Progress Holder Into BG
-  dword hl1 = ag_calchighlight(acfg()->controlbg, acfg()->controlbg_g);
+  colorpair hl1 = ag_calchighlight(acfg()->controlbg, acfg()->controlbg_g);
   
   if (!atheme_draw("img.progress", bg, px, ai_prog_oy, pw, ai_prog_oh)) {
     ag_roundgrad(bg, px, ai_prog_oy, pw, ai_prog_oh, acfg()->border, acfg()->border_g, ai_prog_or);
     ag_roundgrad(bg, px + 1, ai_prog_oy + 1, pw - 2, ai_prog_oh - 2,
-                 ag_calculatealpha(acfg()->controlbg, 0xffff, 180),
-                 ag_calculatealpha(acfg()->controlbg_g, 0xffff, 160), ai_prog_or - 1);
+                 ag_calculatealpha(acfg()->controlbg, AG_COLOR_WHITE, 180),
+                 ag_calculatealpha(acfg()->controlbg_g, AG_COLOR_WHITE, 160), ai_prog_or - 1);
     ag_roundgrad(bg, px + 2, ai_prog_oy + 2, pw - 4, ai_prog_oh - 4, acfg()->controlbg, acfg()->controlbg_g, ai_prog_or - 2);
-    ag_roundgrad_ex(bg, px + 2, ai_prog_oy + 2, pw - 4, ceil((ai_prog_oh - 4) / 2.0), LOWORD(hl1), HIWORD(hl1), ai_prog_or - 2, 2, 2, 0, 0);
+    ag_roundgrad_ex(bg, px + 2, ai_prog_oy + 2, pw - 4, ceil((ai_prog_oh - 4) / 2.0), AG_LO_COLOR(hl1), AG_HI_COLOR(hl1), ai_prog_or - 2, 2, 2, 0, 0);
   }
   
   //-- Calculate Progress Value Locations

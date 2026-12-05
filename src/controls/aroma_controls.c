@@ -1055,7 +1055,7 @@ CANVAS * aw_maskparent() {
   CANVAS * tmpbg = (CANVAS *) malloc(sizeof(CANVAS));
   ag_canvas(tmpbg, agw(), agh());
   ag_draw(tmpbg, agc(), 0, 0);
-  ag_rectopa(tmpbg, 0, 0, agw(), agh(), 0x0000, 180);
+  ag_rectopa(tmpbg, 0, 0, agw(), agh(), AG_COLOR_BLACK, 180);
   ag_draw(agc(), tmpbg, 0, 0);
   return tmpbg;
 }
@@ -1669,10 +1669,10 @@ byte aw_calibdraw(CANVAS * c,
     int ty = (agh() / 2) + (sz * 2);
     ty2 = (ty + ag_fontheight(0) + agdp());
     ty -= txh - ag_fontheight(0);
-    ag_text(agc(), agw(), 1, ty + 1, txt, 0x0000, 0);
-    ag_text(agc(), agw(), 0, ty, txt, 0xffff, 0);
-    ag_text(agc(), tw2, tx2 + 1, ty2 + 1, txt2, 0x0000, 0);
-    ag_text(agc(), tw2, tx2, ty2, txt2, 0xffff, 0);
+    ag_text(agc(), agw(), 1, ty + 1, txt, AG_COLOR_BLACK, 0);
+    ag_text(agc(), agw(), 0, ty, txt, AG_COLOR_WHITE, 0);
+    ag_text(agc(), tw2, tx2 + 1, ty2 + 1, txt2, AG_COLOR_BLACK, 0);
+    ag_text(agc(), tw2, tx2, ty2, txt2, AG_COLOR_WHITE, 0);
   }
   else if (id != -1) {
     char txt[128];
@@ -1684,10 +1684,10 @@ byte aw_calibdraw(CANVAS * c,
     int tx2 = (agw() / 2) - (tw2 / 2);
     int ty = (agh() / 2) + (sz * 2);
     ty2 = (ty + ag_fontheight(0) + agdp());
-    ag_text(agc(), tw, tx + 1, ty + 1, txt, 0x0000, 0);
-    ag_text(agc(), tw, tx, ty, txt, 0xffff, 0);
-    ag_text(agc(), tw2, tx2 + 1, ty2 + 1, txt2, 0x0000, 0);
-    ag_text(agc(), tw2, tx2, ty2, txt2, 0xffff, 0);
+    ag_text(agc(), tw, tx + 1, ty + 1, txt, AG_COLOR_BLACK, 0);
+    ag_text(agc(), tw, tx, ty, txt, AG_COLOR_WHITE, 0);
+    ag_text(agc(), tw2, tx2 + 1, ty2 + 1, txt2, AG_COLOR_BLACK, 0);
+    ag_text(agc(), tw2, tx2, ty2, txt2, AG_COLOR_WHITE, 0);
   }
   else {
     char * txt  = "Tap The Screen to Test Calibrated Data";
@@ -1698,10 +1698,10 @@ byte aw_calibdraw(CANVAS * c,
     int tx2 = (agw() / 2) - (tw2 / 2);
     int ty = (agh() / 2) + (sz * 2);
     ty2 = (ty + ag_fontheight(0) + agdp());
-    ag_text(agc(), tw, tx + 1, ty + 1, txt, 0x0000, 0);
-    ag_text(agc(), tw, tx, ty, txt, 0xffff, 0);
-    ag_text(agc(), tw2, tx2 + 1, ty2 + 1, txt2, 0x0000, 0);
-    ag_text(agc(), tw2, tx2, ty2, txt2, 0xffff, 0);
+    ag_text(agc(), tw, tx + 1, ty + 1, txt, AG_COLOR_BLACK, 0);
+    ag_text(agc(), tw, tx, ty, txt, AG_COLOR_WHITE, 0);
+    ag_text(agc(), tw2, tx2 + 1, ty2 + 1, txt2, AG_COLOR_BLACK, 0);
+    ag_text(agc(), tw2, tx2, ty2, txt2, AG_COLOR_WHITE, 0);
   }
   
   CANVAS bg;
@@ -1732,7 +1732,7 @@ byte aw_calibdraw(CANVAS * c,
         prx += addx;
         pry += addy;
         ag_roundgrad(agc(), prx, pry, sz, sz,
-                     0xffff,
+                     AG_COLOR_WHITE,
                      ag_rgb(200, 200, 200),
                      sz / 2);
         ag_sync();
@@ -1744,7 +1744,7 @@ byte aw_calibdraw(CANVAS * c,
   
     ag_roundgrad(
       agc(), rx, ry, sz, sz,
-      0xffff,
+      AG_COLOR_WHITE,
       ag_rgb(200, 200, 200),
       sz / 2);
     ag_sync();
@@ -1756,7 +1756,7 @@ byte aw_calibdraw(CANVAS * c,
     int ty3 = agh() - (ag_fontheight(0) + (agdp() * 6));
     int tw3 = ag_txtwidth(txt3, 0);
     int tx3 = (agw() / 2) - (tw3 / 2);
-    ag_text(agc(), tw3, tx3, ty3, txt3, 0xffff, 0);
+    ag_text(agc(), tw3, tx3, ty3, txt3, AG_COLOR_WHITE, 0);
     ag_sync();
   }
   
@@ -1784,17 +1784,17 @@ byte aw_calibdraw(CANVAS * c,
             int ty3 = ty2 + ag_fontheight(0) + (agdp() * 6);
             int tw3 = ag_txtwidth(txt3, 0);
             int tx3 = (agw() / 2) - (tw3 / 2);
-            ag_text(agc(), tw3, tx3, ty3, txt3, 0xffff, 0);
-            ag_rect(agc(), 0, atev.y, agw(), 1, 0xffff);
-            ag_rect(agc(), atev.x, 0, 1, agh(), 0xffff);
-            ag_roundgrad(agc(), vx, vy, vz, vz, 0xffff, ag_rgb(180, 180, 180), (vz / 2));
+            ag_text(agc(), tw3, tx3, ty3, txt3, AG_COLOR_WHITE, 0);
+            ag_rect(agc(), 0, atev.y, agw(), 1, AG_COLOR_WHITE);
+            ag_rect(agc(), atev.x, 0, 1, agh(), AG_COLOR_WHITE);
+            ag_roundgrad(agc(), vx, vy, vz, vz, AG_COLOR_WHITE, ag_rgb(180, 180, 180), (vz / 2));
   
             if (id == -2) {
               snprintf(txt3, 256, "<b>Fine Tuning Value : %i</b>", *xpos);
               ty3 = agh() - (ag_fontheight(0) + (agdp() * 6));
               tw3 = ag_txtwidth(txt3, 0);
               tx3 = (agw() / 2) - (tw3 / 2);
-              ag_text(agc(), tw3, tx3, ty3, txt3, 0xffff, 0);
+              ag_text(agc(), tw3, tx3, ty3, txt3, AG_COLOR_WHITE, 0);
             }
   
             ag_sync();
@@ -1804,19 +1804,19 @@ byte aw_calibdraw(CANVAS * c,
             int agpl = agdp() * 10;
             ag_roundgrad(
               agc(), rx - agpl, ry - agpl, sz + (agpl * 2), sz + (agpl * 2),
-              0xffff,
+              AG_COLOR_WHITE,
               ag_rgb(200, 200, 200),
               (sz / 2) + agpl);
             agpl = agdp() * 7;
             ag_roundgrad(
               agc(), rx - agpl, ry - agpl, sz + (agpl * 2), sz + (agpl * 2),
               ag_rgb(40, 40, 40),
-              0x0000,
+              AG_COLOR_BLACK,
               (sz / 2) + agpl);
             agpl = 0;
             ag_roundgrad(
               agc(), rx - agpl, ry - agpl, sz + (agpl * 2), sz + (agpl * 2),
-              0xffff,
+              AG_COLOR_WHITE,
               ag_rgb(200, 200, 200),
               (sz / 2) + agpl);
             ag_sync();
@@ -1840,17 +1840,17 @@ byte aw_calibdraw(CANVAS * c,
               int ty3 = ty2 + ag_fontheight(0) + (agdp() * 6);
               int tw3 = ag_txtwidth(txt3, 0);
               int tx3 = (agw() / 2) - (tw3 / 2);
-              ag_text(agc(), tw3, tx3, ty3, txt3, 0xffff, 0);
-              ag_rect(agc(), 0, atev.y, agw(), 1, 0xffff);
-              ag_rect(agc(), atev.x, 0, 1, agh(), 0xffff);
-              ag_roundgrad(agc(), vx, vy, vz, vz, 0xffff, ag_rgb(180, 180, 180), (vz / 2));
+              ag_text(agc(), tw3, tx3, ty3, txt3, AG_COLOR_WHITE, 0);
+              ag_rect(agc(), 0, atev.y, agw(), 1, AG_COLOR_WHITE);
+              ag_rect(agc(), atev.x, 0, 1, agh(), AG_COLOR_WHITE);
+              ag_roundgrad(agc(), vx, vy, vz, vz, AG_COLOR_WHITE, ag_rgb(180, 180, 180), (vz / 2));
   
               if (id == -2) {
                 snprintf(txt3, 256, "<b>Fine Tuning Value : %i</b>", *xpos);
                 ty3 = agh() - (ag_fontheight(0) + (agdp() * 6));
                 tw3 = ag_txtwidth(txt3, 0);
                 tx3 = (agw() / 2) - (tw3 / 2);
-                ag_text(agc(), tw3, tx3, ty3, txt3, 0xffff, 0);
+                ag_text(agc(), tw3, tx3, ty3, txt3, AG_COLOR_WHITE, 0);
               }
   
               ag_sync();
@@ -1879,17 +1879,17 @@ byte aw_calibdraw(CANVAS * c,
             int ty3 = ty2 + ag_fontheight(0) + (agdp() * 6);
             int tw3 = ag_txtwidth(txt3, 0);
             int tx3 = (agw() / 2) - (tw3 / 2);
-            ag_text(agc(), tw3, tx3, ty3, txt3, 0xffff, 0);
+            ag_text(agc(), tw3, tx3, ty3, txt3, AG_COLOR_WHITE, 0);
   
             if (id == -2) {
               snprintf(txt3, 256, "<b>Fine Tuning Value : %i</b>", *xpos);
               ty3 = agh() - (ag_fontheight(0) + (agdp() * 6));
               tw3 = ag_txtwidth(txt3, 0);
               tx3 = (agw() / 2) - (tw3 / 2);
-              ag_text(agc(), tw3, tx3, ty3, txt3, 0xffff, 0);
+              ag_text(agc(), tw3, tx3, ty3, txt3, AG_COLOR_WHITE, 0);
             }
   
-            // ag_roundgrad(agc(),vx,vy,vz,vz,0xffff,ag_rgb(180,180,180),(vz/2));
+            // ag_roundgrad(agc(),vx,vy,vz,vz,AG_COLOR_WHITE,ag_rgb(180,180,180),(vz/2));
             ag_sync();
           }
         }
@@ -1910,7 +1910,7 @@ byte aw_calibdraw(CANVAS * c,
             int ty3 = agh() - (ag_fontheight(0) + (agdp() * 6));
             int tw3 = ag_txtwidth(txt3, 0);
             int tx3 = (agw() / 2) - (tw3 / 2);
-            ag_text(agc(), tw3, tx3, ty3, txt3, 0xffff, 0);
+            ag_text(agc(), tw3, tx3, ty3, txt3, AG_COLOR_WHITE, 0);
             ag_sync();
           }
         }
@@ -1931,7 +1931,7 @@ byte aw_calibdraw(CANVAS * c,
             int ty3 = agh() - (ag_fontheight(0) + (agdp() * 6));
             int tw3 = ag_txtwidth(txt3, 0);
             int tx3 = (agw() / 2) - (tw3 / 2);
-            ag_text(agc(), tw3, tx3, ty3, txt3, 0xffff, 0);
+            ag_text(agc(), tw3, tx3, ty3, txt3, AG_COLOR_WHITE, 0);
             ag_sync();
           }
         }
@@ -2017,7 +2017,7 @@ byte aw_calibtools_(AWINDOWP parent) {
   //-- Set Mask
   CANVAS * tmpc = aw_muteparent(parent);
   on_dialog_window = 1;
-  ag_rectopa(agc(), 0, 0, agw(), agh(), 0x0000, 220);
+  ag_rectopa(agc(), 0, 0, agw(), agh(), AG_COLOR_BLACK, 220);
   ag_sync();
   byte isvalid = 0;
   //-- Initializing Canvas
@@ -2712,7 +2712,7 @@ static void aw_brightness_dialog(AWINDOWP parent) {
 
   CANVAS * tmpc = aw_muteparent(parent);
   on_dialog_window = 2;
-  ag_rectopa(agc(), 0, 0, agw(), agh(), 0x0000, 180);
+  ag_rectopa(agc(), 0, 0, agw(), agh(), AG_COLOR_BLACK, 180);
 
   int pad    = agdp() * 5;
   int winW   = aw_modal_width(pad, 210);
@@ -2783,7 +2783,7 @@ static void aw_brightness_dialog(AWINDOWP parent) {
 static void aw_presets_submenu(AWINDOWP parent) {
   CANVAS * tmpc = aw_muteparent(parent);
   on_dialog_window = 2;
-  ag_rectopa(agc(), 0, 0, agw(), agh(), 0x0000, 180);
+  ag_rectopa(agc(), 0, 0, agw(), agh(), AG_COLOR_BLACK, 180);
 
   int item_cnt = 3;
   int btnH   = agdp() * 20;
@@ -2856,7 +2856,7 @@ static byte aw_themes_submenu(AWINDOWP parent) {
   while (keep_hub) {
     CANVAS * tmpc = aw_muteparent(parent);
     on_dialog_window = 2;
-    ag_rectopa(agc(), 0, 0, agw(), agh(), 0x0000, 180);
+    ag_rectopa(agc(), 0, 0, agw(), agh(), AG_COLOR_BLACK, 180);
 
     byte has_bl  = ani_brightness_available();
     byte has_hap = ani_haptics_available();
@@ -3016,7 +3016,7 @@ byte aw_showmenu(AWINDOWP parent) {
   CANVAS * tmpc = aw_muteparent(parent);
   //-- Set Mask
   on_dialog_window = 2;
-  ag_rectopa(agc(),   0, 0, agw(), agh(), 0x0000, 180);
+  ag_rectopa(agc(),   0, 0, agw(), agh(), AG_COLOR_BLACK, 180);
   byte in_fm = afm_is_active();
   int item_cnt = in_fm ? 4 : 6;
   int btnH   = agdp() * 20;

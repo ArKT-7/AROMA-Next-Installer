@@ -142,18 +142,18 @@ void acmenu_redrawitem(ACONTROLP ctl, int index) {
     if (index == d->touchedItem) {
       if (!atheme_draw("img.selection.push", c, 0, p->y + agdp(), d->clientWidth, p->h - (agdp() * 2))) {
         color pshad = ag_calpushad(acfg()->selectbg_g);
-        dword hl1 = ag_calcpushlight(acfg()->selectbg, pshad);
+        colorpair hl1 = ag_calcpushlight(acfg()->selectbg, pshad);
         ag_roundgrad(c, 0, p->y + agdp(), d->clientWidth, p->h - (agdp() * 2), acfg()->selectbg, pshad, (agdp()*acfg()->roundsz));
-        ag_roundgrad(c, 0, p->y + agdp(), d->clientWidth, (p->h - (agdp() * 2)) / 2, LOWORD(hl1), HIWORD(hl1), (agdp()*acfg()->roundsz));
+        ag_roundgrad(c, 0, p->y + agdp(), d->clientWidth, (p->h - (agdp() * 2)) / 2, AG_LO_COLOR(hl1), AG_HI_COLOR(hl1), (agdp()*acfg()->roundsz));
       }
       graycolor = txtcolor = acfg()->selectfg;
       isselectcolor = 1;
     }
     else if ((index == d->focusedItem) && (d->focused)) {
       if (!atheme_draw("img.selection", c, 0, p->y + agdp(), d->clientWidth, p->h - (agdp() * 2))) {
-        dword hl1 = ag_calchighlight(acfg()->selectbg, acfg()->selectbg_g);
+        colorpair hl1 = ag_calchighlight(acfg()->selectbg, acfg()->selectbg_g);
         ag_roundgrad(c, 0, p->y + agdp(), d->clientWidth, p->h - (agdp() * 2), acfg()->selectbg, acfg()->selectbg_g, (agdp()*acfg()->roundsz));
-        ag_roundgrad(c, 0, p->y + agdp(), d->clientWidth, (p->h - (agdp() * 2)) / 2, LOWORD(hl1), HIWORD(hl1), (agdp()*acfg()->roundsz));
+        ag_roundgrad(c, 0, p->y + agdp(), d->clientWidth, (p->h - (agdp() * 2)) / 2, AG_LO_COLOR(hl1), AG_HI_COLOR(hl1), (agdp()*acfg()->roundsz));
       }
       graycolor = txtcolor = acfg()->selectfg;
       isselectcolor = 1;

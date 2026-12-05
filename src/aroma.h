@@ -47,10 +47,13 @@
 #include FT_GLYPH_H
 
 //
-// ARM NEON - Testing Only
+// ARM NEON SIMD (arm64-v8a & armeabi-v7a)
 //
-#ifdef __ARM_NEON__
+#if defined(__ARM_NEON) || defined(__ARM_NEON__) || defined(__aarch64__)
 #include <arm_neon.h>
+#ifndef AROMA_HAVE_NEON
+#define AROMA_HAVE_NEON 1
+#endif
 #endif
 
 #include "aroma_mem.h"
@@ -70,7 +73,13 @@
 #define byte              unsigned char
 #define dword             unsigned int
 #define word              unsigned short
-#define color             unsigned short
+#define color             uint32_t
+typedef uint64_t          colorpair;
+#define AG_COLOR_BLACK    ((color) 0xFF000000U)
+#define AG_COLOR_WHITE    ((color) 0xFFFFFFFFU)
+#define AG_PACK_COLORPAIR(lo, hi) (((colorpair)(uint32_t)(lo)) | (((colorpair)(uint32_t)(hi)) << 32))
+#define AG_LO_COLOR(p)    ((color)((p) & 0xFFFFFFFFULL))
+#define AG_HI_COLOR(p)    ((color)(((p) >> 32) & 0xFFFFFFFFULL))
 
 
 //
@@ -165,8 +174,13 @@ typedef struct {
 typedef struct {
   int     w;       // Width
   int     h;       // Height
-  int     sz;      // Data Size
-  color * data;    // Data
+  int     sz;      // Data Size (w * h * sizeof(color))
+  color * data;    // 32-bit ARGB8888 Data
+  int     dirty_x1;
+  int     dirty_y1;
+  int     dirty_x2;
+  int     dirty_y2;
+  byte    dirty;
 } CANVAS;
 
 //
@@ -285,22 +299,16 @@ typedef struct {
 #define MAKEDWORD(a, b) ((dword) (((word) (a)) | ((dword) ((word) (b))) << 16))
 
 //
-// AROMA Graphic Pixel Macro
+// AROMA Graphic Pixel Macro (Native 32-bit ARGB8888: 0xAARRGGBB)
 //
 
-#define ag_r(rgb)	          ((byte) (((((word)(rgb))&0xF800))>>8) )
-#define ag_g(rgb)	          ((byte) (((((word)(rgb))&0x07E0))>>3) )
-#define ag_b(rgb)	          ((byte) (((((word)(rgb))&0x001F))<<3) )
-#define ag_rgb(r,g,b)       ((color) ((r >> 3) << 11)| ((g >> 2) << 5)| ((b >> 3) << 0))
+#define ag_a(rgb)           ((byte) (((uint32_t)(rgb) >> 24) & 0xFFu))
+#define ag_r(rgb)           ((byte) (((uint32_t)(rgb) >> 16) & 0xFFu))
+#define ag_g(rgb)           ((byte) (((uint32_t)(rgb) >> 8)  & 0xFFu))
+#define ag_b(rgb)           ((byte) (((uint32_t)(rgb))       & 0xFFu))
+#define ag_rgba(r,g,b,a)    ((color) ((((uint32_t)(byte)(a)) << 24) | (((uint32_t)(byte)(r)) << 16) | (((uint32_t)(byte)(g)) << 8) | ((uint32_t)(byte)(b))))
+#define ag_rgb(r,g,b)       ag_rgba((r), (g), (b), 0xFFu)
 
-/*
-#define ag_rgba32(r,g,b,a)  ((dword)((((a)&0xff)<<24)|(((r)&0xff)<<16)|(((g)&0xff)<<8)|((b)&0xff)))
-#define ag_rgb32(r,g,b)     ag_rgba32(r,g,b,0xff)
-#define ag_b32(rgb)         ((byte) (rgb))
-#define ag_g32(rgb)         ((byte) (((word) (rgb))>>8))
-#define ag_r32(rgb)         ((byte) ((rgb) >> 16))
-#define ag_a32(rgb)         ((byte) (((dword) (rgb))>>24))
-*/
 dword ag_rgba32(byte r, byte g, byte b, byte a);
 dword ag_rgb32(byte r, byte g, byte b);
 byte ag_r32(dword rgb);
@@ -308,11 +316,14 @@ byte ag_g32(dword rgb);
 byte ag_b32(dword rgb);
 byte ag_a32(dword rgb);
 
-#define ag_close_r(r)       (((byte) r)>>3<<3)
-#define ag_close_g(g)       (((byte) g)>>2<<2)
-#define ag_close_b(b)       ag_close_r(b)
-#define ag_rgbto32(rgb)     (ag_rgba32(ag_r(rgb),ag_g(rgb),ag_b(rgb),0xff))
-#define ag_rgbto16(rgb)     (ag_rgb(ag_r32(rgb),ag_g32(rgb),ag_b32(rgb)))
+#define ag_close_r(r)       ((byte)(r))
+#define ag_close_g(g)       ((byte)(g))
+#define ag_close_b(b)       ((byte)(b))
+#define ag_rgbto32(rgb)     ((dword)(rgb))
+#define ag_rgbto16(rgb)     ((word) (((((uint32_t)ag_r(rgb)) >> 3) << 11) | ((((uint32_t)ag_g(rgb)) >> 2) << 5) | (((uint32_t)ag_b(rgb)) >> 3)))
+#define ag_16to32(px16)     ag_rgb((byte)(((((uint32_t)(px16) >> 11) & 0x1Fu) << 3) | ((((uint32_t)(px16) >> 11) & 0x1Fu) >> 2)), \
+                                   (byte)(((((uint32_t)(px16) >> 5)  & 0x3Fu) << 2) | ((((uint32_t)(px16) >> 5)  & 0x3Fu) >> 4)), \
+                                   (byte)(((((uint32_t)(px16))       & 0x1Fu) << 3) | ((((uint32_t)(px16))       & 0x1Fu) >> 2)))
 
 
 void ag_takescreenshoot();
@@ -702,14 +713,18 @@ void ag_dither(byte * qe, int qp, int qx, int dthx, int dthy, int dthw, int dthh
 color ag_dodither(int x, int y, dword col);
 color ag_dodither_rgb(int x, int y, byte sr, byte sg, byte sb);
 
+void ag_mark_dirty(CANVAS * c, int x, int y, int w, int h);
+void ag_mark_dirty_all(CANVAS * c);
+void ag_clear_dirty(CANVAS * c);
+
 //
 // AROMA Color Calculator Functions
 //
 color     ag_subpixelget(CANVAS * _b, int x, int y, color cl, byte l); // Calculate Color Opacity with Canvas Pixel
 color     ag_calculatealpha(color dcl, color scl, byte l);            // Calculate 2 Colors with Opacity
 color     strtocolor(char * c);                                       // Convert String Hex Color #fff,#ffffff to color
-dword     ag_calchighlight(color c1, color c2);
-dword     ag_calcpushlight(color c1, color c2);
+colorpair ag_calchighlight(color c1, color c2);
+colorpair ag_calcpushlight(color c1, color c2);
 color     ag_calpushad(color c_g);
 color     ag_calculatecontrast(color c, float intensity);
 

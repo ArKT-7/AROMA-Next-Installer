@@ -49,10 +49,13 @@ static word              *             ag_fbuf = NULL;    //-- FrameBuffer Direc
 static byte              *             ag_fbuf32 = NULL;
 static word              *             ag_b = NULL;       //-- FrameBuffer Cache Memory
 static dword             *             ag_bf32 = NULL;
-static word              *             ag_bz = NULL;      //-- FrameBuffer Cache Memory
+static word              *             ag_bz = NULL;      //-- FrameBuffer Cache Memory (16-bit fbdev)
 static dword             *             ag_bz32 = NULL;
-static word              *             ag_prev16 = NULL;  //-- Previous Presented RGB565 Frame (for fast fades)
-static CANVAS                          ag_c;           //-- FrameBuffer Main Canvas
+static color             *             ag_prev32 = NULL;  //-- Previous Presented 32-bit ARGB8888 Frame (for fast fades)
+static CANVAS                          ag_c;              //-- FrameBuffer Main Canvas
+/* Previous-frame dirty rect for double-buffered DRM/Android backbuffer coherence */
+static int                             ag_prev_dx1 = 0, ag_prev_dy1 = 0, ag_prev_dx2 = 0, ag_prev_dy2 = 0;
+static byte                            ag_prev_dirty = 0;
 static CANVAS                          ag_recovery;    //-- Saved Recovery Screen
 static struct fb_fix_screeninfo        ag_fbf;         //-- FrameBuffer Info
 static struct fb_var_screeninfo        ag_fbv;
@@ -169,46 +172,95 @@ void ag_changecolorspace(int r, int g, int b, int a) {
                         ag_fbuf32[dxy + (colorspace_positions[0] >> 3)],
                         ag_fbuf32[dxy + (colorspace_positions[1] >> 3)],
                         ag_fbuf32[dxy + (colorspace_positions[2] >> 3)]);
-        ag_setpixel(&ag_c, x, y, ag_rgbto16(ag_bf32[xy]));
+        ag_setpixel(&ag_c, x, y, (color) ag_bf32[xy]);
       }
     }
+    ag_mark_dirty_all(&ag_c);
   }
 }
 color ag_dodither_rgb(int x, int y, byte sr, byte sg, byte sb) {
-  byte dither_xy = ((y & 7) << 3) + (x & 7);
-  byte r = ag_close_r(min(sr + dither_tresshold_r[dither_xy], 0xff));
-  byte g = ag_close_g(min(sg + dither_tresshold_g[dither_xy], 0xff));
-  byte b = ag_close_b(min(sb + dither_tresshold_b[dither_xy], 0xff));
-  return ag_rgb(r, g, b);
+  (void) x; (void) y;
+  return ag_rgb(sr, sg, sb);
 }
 color ag_dodither(int x, int y, dword col) {
-  return ag_dodither_rgb(x, y, ag_r32(col), ag_g32(col), ag_b32(col));
+  (void) x; (void) y;
+  return ((color) col) | 0xFF000000U;
 }
 
+/* ---- Dirty-Rect Tracking Helpers ---------------------------------------- */
+void ag_mark_dirty(CANVAS * c, int x, int y, int w, int h) {
+  if (c == NULL) {
+    c = &ag_c;
+  }
+  if (w <= 0 || h <= 0 || c->w <= 0 || c->h <= 0) {
+    return;
+  }
+  int x1 = (x < 0) ? 0 : x;
+  int y1 = (y < 0) ? 0 : y;
+  int x2 = x + w;
+  int y2 = y + h;
+  if (x2 > c->w) x2 = c->w;
+  if (y2 > c->h) y2 = c->h;
+  if (x1 >= x2 || y1 >= y2) {
+    return;
+  }
+  if (!c->dirty) {
+    c->dirty_x1 = x1;
+    c->dirty_y1 = y1;
+    c->dirty_x2 = x2;
+    c->dirty_y2 = y2;
+    c->dirty    = 1;
+  }
+  else {
+    if (x1 < c->dirty_x1) c->dirty_x1 = x1;
+    if (y1 < c->dirty_y1) c->dirty_y1 = y1;
+    if (x2 > c->dirty_x2) c->dirty_x2 = x2;
+    if (y2 > c->dirty_y2) c->dirty_y2 = y2;
+  }
+}
+
+void ag_mark_dirty_all(CANVAS * c) {
+  if (c == NULL) {
+    c = &ag_c;
+  }
+  c->dirty_x1 = 0;
+  c->dirty_y1 = 0;
+  c->dirty_x2 = c->w;
+  c->dirty_y2 = c->h;
+  c->dirty    = (c->w > 0 && c->h > 0) ? 1 : 0;
+}
+
+void ag_clear_dirty(CANVAS * c) {
+  if (c == NULL) {
+    c = &ag_c;
+  }
+  c->dirty    = 0;
+  c->dirty_x1 = 0;
+  c->dirty_y1 = 0;
+  c->dirty_x2 = 0;
+  c->dirty_y2 = 0;
+}
 
 /****************************[ DECLARED FUNCTIONS ]*****************************/
 static void * ag_thread(void * cookie);
 static inline byte * ag_target_fb32(void);
 void ag_refreshrate();
 
-/*******************[ CALCULATING ALPHA COLOR WITH NEON ]***********************/
-dword ag_calchighlight(color c1, color c2) {
-  color vc1 = ag_calculatealpha(c1, 0xffff, 40);
-  color vc2 = ag_calculatealpha(ag_calculatealpha(c1, c2, 110), 0xffff, 20);
-  return MAKEDWORD(vc1, vc2);
+/*******************[ CALCULATING 32-BIT ARGB8888 COLOR ]**********************/
+colorpair ag_calchighlight(color c1, color c2) {
+  color vc1 = ag_calculatealpha(c1, AG_COLOR_WHITE, 40);
+  color vc2 = ag_calculatealpha(ag_calculatealpha(c1, c2, 110), AG_COLOR_WHITE, 20);
+  return AG_PACK_COLORPAIR(vc1, vc2);
 }
-dword ag_calcpushlight(color c1, color c2) {
-  color vc1 = ag_calculatealpha(c1, 0xffff, 20);
-  color vc2 = ag_calculatealpha(ag_calculatealpha(c1, c2, 100), 0xffff, 10);
-  return MAKEDWORD(vc1, vc2);
+colorpair ag_calcpushlight(color c1, color c2) {
+  color vc1 = ag_calculatealpha(c1, AG_COLOR_WHITE, 20);
+  color vc2 = ag_calculatealpha(ag_calculatealpha(c1, c2, 100), AG_COLOR_WHITE, 10);
+  return AG_PACK_COLORPAIR(vc1, vc2);
 }
 color ag_calpushad(color c_g) {
-  byte sg_r = ag_r(c_g);
-  byte sg_g = ag_g(c_g);
-  byte sg_b = ag_b(c_g);
-  sg_r = floor(sg_r * 0.6);
-  sg_g = floor(sg_g * 0.6);
-  sg_b = floor(sg_b * 0.6);
+  byte sg_r = (byte) ((ag_r(c_g) * 154) >> 8);
+  byte sg_g = (byte) ((ag_g(c_g) * 154) >> 8);
+  byte sg_b = (byte) ((ag_b(c_g) * 154) >> 8);
   return ag_rgb(sg_r, sg_g, sg_b);
 }
 color ag_calculatecontrast(color c, float intensity) {
@@ -218,99 +270,28 @@ color ag_calculatecontrast(color c, float intensity) {
            (byte) min(ag_b(c) * intensity, 255)
          );
 }
-//-- Calculate 2 Pixel
+//-- Fast exact 8-bit SWAR Alpha Blend (ARGB8888)
 color ag_calculatealpha(color dcl, color scl, byte l) {
-  if (scl == dcl) {
-    return scl;
+  if (scl == dcl || l == 255) {
+    return scl | 0xFF000000U;
   }
-  else if (l == 0) {
-    return dcl;
+  if (l == 0) {
+    return dcl | 0xFF000000U;
   }
-  else if (l == 255) {
-    return scl;
-  }
-  
-  color na = l + (l >> 7);
-  color fa = 256 - na;
-  /* Calculate Alpha per channel */
-  return
-    (color) (
-      (((ag_r(dcl) * fa) + (ag_r(scl) * na)) >> 11 << 11) |
-      (((ag_g(dcl) * fa) + (ag_g(scl) * na)) >> 10 << 5) |
-      (((ag_b(dcl) * fa) + (ag_b(scl) * na)) >> 11)
-    );
+  uint32_t na = (uint32_t) l + ((uint32_t) l >> 7);
+  uint32_t fa = 256u - na;
+  uint32_t rb = (((dcl & 0x00FF00FFu) * fa) + ((scl & 0x00FF00FFu) * na)) >> 8;
+  uint32_t g  = (((dcl & 0x0000FF00u) * fa) + ((scl & 0x0000FF00u) * na)) >> 8;
+  return 0xFF000000u | (rb & 0x00FF00FFu) | (g & 0x0000FF00u);
 }
-/*
-color ag_calculatealpha(color dcl, color scl, byte l) {
-  if (scl == dcl) {
-    return scl;
-  }
-  else if (l == 0) {
-    return dcl;
-  }
-  else if (l == 255) {
-    return scl;
-  }
-
-  byte  ralpha = 255 - l;
-  byte r = (byte) (((((int) ag_r(dcl)) * ralpha) + (((int) ag_r(scl)) * l)) >> 8);
-  byte g = (byte) (((((int) ag_g(dcl)) * ralpha) + (((int) ag_g(scl)) * l)) >> 8);
-  byte b = (byte) (((((int) ag_b(dcl)) * ralpha) + (((int) ag_b(scl)) * l)) >> 8);
-  return ag_rgb(r, g, b);
-}
-*/
 dword ag_calculatealpha32(dword dcl, dword scl, byte l) {
-  if (scl == dcl) {
-    return scl;
-  }
-  else if (l == 0) {
-    return dcl;
-  }
-  else if (l == 255) {
-    return scl;
-  }
-  
-  byte  ralpha = 255 - l;
-  byte r = (byte) (((((int) ag_r32(dcl)) * ralpha) + (((int) ag_r32(scl)) * l)) >> 8);
-  byte g = (byte) (((((int) ag_g32(dcl)) * ralpha) + (((int) ag_g32(scl)) * l)) >> 8);
-  byte b = (byte) (((((int) ag_b32(dcl)) * ralpha) + (((int) ag_b32(scl)) * l)) >> 8);
-  return ag_rgb32(r, g, b);
+  return (dword) ag_calculatealpha((color) dcl, (color) scl, l);
 }
-
 dword ag_calculatealphaTo32(color dcl, color scl, byte l) {
-  if (scl == dcl) {
-    return ag_rgbto32(scl);
-  }
-  else if (l == 0) {
-    return ag_rgbto32(dcl);
-  }
-  else if (l == 255) {
-    return ag_rgbto32(scl);
-  }
-  
-  byte  ralpha = 255 - l;
-  byte r = (byte) (((((int) ag_r(dcl)) * ralpha) + (((int) ag_r(scl)) * l)) >> 8);
-  byte g = (byte) (((((int) ag_g(dcl)) * ralpha) + (((int) ag_g(scl)) * l)) >> 8);
-  byte b = (byte) (((((int) ag_b(dcl)) * ralpha) + (((int) ag_b(scl)) * l)) >> 8);
-  return ag_rgb32(r, g, b);
+  return (dword) ag_calculatealpha(dcl, scl, l);
 }
-
 dword ag_calculatealpha16to32(color dcl, dword scl, byte l) {
-  if (scl == ag_rgbto32(dcl)) {
-    return scl;
-  }
-  else if (l == 0) {
-    return ag_rgbto32(dcl);
-  }
-  else if (l == 255) {
-    return scl;
-  }
-  
-  byte  ralpha = 255 - l;
-  byte r = (byte) (((((int) ag_r(dcl)) * ralpha) + (((int) ag_r32(scl)) * l)) >> 8);
-  byte g = (byte) (((((int) ag_g(dcl)) * ralpha) + (((int) ag_g32(scl)) * l)) >> 8);
-  byte b = (byte) (((((int) ag_b(dcl)) * ralpha) + (((int) ag_b32(scl)) * l)) >> 8);
-  return ag_rgb32(r, g, b);
+  return (dword) ag_calculatealpha(dcl, (color) scl, l);
 }
 
 /*********************************[ FUNCTIONS ]********************************/
@@ -423,7 +404,7 @@ static byte ag_init_fbdev() {
   }
 
   ag_canvas(&ag_c, ag_fbv.xres, ag_fbv.yres);
-  ag_prev16 = (word *) calloc((size_t) ag_fbv.xres * (size_t) ag_fbv.yres, sizeof(word));
+  ag_prev32 = (color *) calloc((size_t) ag_fbv.xres * (size_t) ag_fbv.yres, sizeof(color));
   ag_base_dp = ag_calc_dp((int) ag_fbv.xres, (int) ag_fbv.yres);
   ag_dp      = ag_compute_scaled_dp(ag_base_dp, ag_ui_scale_pct);
   agclp   = (ag_fbv.bits_per_pixel >> 3);
@@ -460,7 +441,11 @@ static byte ag_init_fbdev() {
 
     if (ag_16strd == 0) {
       memcpy(ag_b, ag_fbuf, ag_fbsz);
-      memcpy(ag_c.data, ag_fbuf, ag_fbsz);
+      int total16 = (int)(ag_fbv.xres * ag_fbv.yres);
+      int k;
+      for (k = 0; k < total16; k++) {
+        ag_c.data[k] = ag_16to32(ag_fbuf[k]);
+      }
     }
     else {
       int x, y;
@@ -471,10 +456,11 @@ static byte ag_init_fbdev() {
           int xy = yp + x;
           int dxy = yd + x;
           ag_b[xy] = ag_fbuf[dxy];
-          ag_setpixel(&ag_c, x, y, ag_b[xy]);
+          ag_setpixel(&ag_c, x, y, ag_16to32(ag_b[xy]));
         }
       }
     }
+    ag_mark_dirty_all(&ag_c);
   }
   else {
     ag_32     = 1;
@@ -515,9 +501,10 @@ static byte ag_init_fbdev() {
                         ag_fbuf32[dxy + (colorspace_positions[0] >> 3)],
                         ag_fbuf32[dxy + (colorspace_positions[1] >> 3)],
                         ag_fbuf32[dxy + (colorspace_positions[2] >> 3)]);
-        ag_setpixel(&ag_c, x, y, ag_rgbto16(ag_bf32[xy]));
+        ag_setpixel(&ag_c, x, y, (color) ag_bf32[xy]);
       }
     }
+    ag_mark_dirty_all(&ag_c);
   }
 
   ag_display_backend = 1;
@@ -555,7 +542,7 @@ static byte ag_init_drm() {
   colorspace_positions[3] = shifts[3];
 
   ag_canvas(&ag_c, w, h);
-  ag_prev16 = (word *) calloc((size_t) w * (size_t) h, sizeof(word));
+  ag_prev32 = (color *) calloc((size_t) w * (size_t) h, sizeof(color));
   ag_base_dp = ag_calc_dp(w, h);
   ag_dp      = ag_compute_scaled_dp(ag_base_dp, ag_ui_scale_pct);
   ag_blank(NULL);
@@ -594,7 +581,7 @@ static byte ag_init_android() {
   colorspace_positions[3] = shifts[3];
 
   ag_canvas(&ag_c, w, h);
-  ag_prev16 = (word *) calloc((size_t) w * (size_t) h, sizeof(word));
+  ag_prev32 = (color *) calloc((size_t) w * (size_t) h, sizeof(color));
   ag_base_dp = ag_calc_dp(w, h);
   ag_dp      = ag_compute_scaled_dp(ag_base_dp, ag_ui_scale_pct);
   ag_blank(NULL);
@@ -660,20 +647,15 @@ void ag_close_thread() {
 }
 color aAlphaB(color scl, byte l) {
   if (l == 0) {
-    return 0;
+    return AG_COLOR_BLACK;
   }
   else if (l == 255) {
-    return scl;
+    return scl | 0xFF000000U;
   }
-  
-  word na = l + (l >> 7);
-  /* Calculate Alpha per channel */
-  return
-    (color) (
-      ((ag_r(scl) * na) >> 11 << 11) |
-      ((ag_g(scl) * na) >> 10 << 5) |
-      ((ag_b(scl) * na) >> 11)
-    );
+  uint32_t na = (uint32_t) l + ((uint32_t) l >> 7);
+  uint32_t rb = ((scl & 0x00FF00FFu) * na) >> 8;
+  uint32_t g  = ((scl & 0x0000FF00u) * na) >> 8;
+  return 0xFF000000u | (rb & 0x00FF00FFu) | (g & 0x0000FF00u);
 }
 byte ag_draw_strecth(CANVAS * d,
                      CANVAS * s,
@@ -715,9 +697,9 @@ byte ag_draw_strecth(CANVAS * d,
   int i, j;
   
   for (i = 0; i < dh; i++) {
-    word * t = d->data + (i + dy) * d->w + dx;
-    y2       = ((i * y_ratio) >> 16);
-    word * p = s->data + (y2 + sy) * s->w + sx;
+    color * t = d->data + (i + dy) * d->w + dx;
+    y2        = ((i * y_ratio) >> 16);
+    color * p = s->data + (y2 + sy) * s->w + sx;
     int rat = 0;
     
     for (j = 0; j < dw; j++) {
@@ -726,7 +708,7 @@ byte ag_draw_strecth(CANVAS * d,
       rat += x_ratio;
     }
   }
-  
+  ag_mark_dirty(d, dx, dy, dw, dh);
   return 1;
 }
 byte ag_draw_strecth_ex(
@@ -781,10 +763,10 @@ byte ag_draw_strecth_ex(
   int i, j;
   
   for (i = i_start; i < i_end; i++) {
-    word * t = d->data + (i + dy) * d->w + (dx + j_start);
-    y2       = ((i * y_ratio) >> 16);
+    color * t = d->data + (i + dy) * d->w + (dx + j_start);
+    y2        = ((i * y_ratio) >> 16);
     if (y2 >= sh) y2 = sh - 1;
-    word * p = s->data + (y2 + sy) * s->w + sx;
+    color * p = s->data + (y2 + sy) * s->w + sx;
     int rat = j_start * x_ratio;
     
     if (withdest) {
@@ -805,7 +787,7 @@ byte ag_draw_strecth_ex(
       }
     }
   }
-  
+  ag_mark_dirty(d, dx + j_start, dy + i_start, j_end - j_start, i_end - i_start);
   return 1;
 }
 
@@ -840,13 +822,13 @@ byte ag_draw_opa(
   int x, y;
   
   for (y = 0; y < sh; y++) {
-    word * t = d->data + (y + sy) * d->w + sx;
-    word * p = s->data + (y + dy) * s->w + dx;
+    color * t = d->data + (y + sy) * d->w + sx;
+    color * p = s->data + (y + dy) * s->w + dx;
     
     if (withdest) {
       for (x = 0; x < sw; x++) {
         *t = ag_calculatealpha(*t, *p++, alpha);
-        *t++;
+        t++;
       }
     }
     else {
@@ -855,7 +837,7 @@ byte ag_draw_opa(
       }
     }
   }
-  
+  ag_mark_dirty(d, sx, sy, sw, sh);
   return 1;
 }
 
@@ -951,10 +933,11 @@ void ag_close() {
   }
   
   //-- Cleanup Canvas & Display Backend
-  if (ag_prev16 != NULL) {
-    free(ag_prev16);
-    ag_prev16 = NULL;
+  if (ag_prev32 != NULL) {
+    free(ag_prev32);
+    ag_prev32 = NULL;
   }
+  ag_prev_dirty = 0;
   ag_ccanvas(&ag_c);
   if (ag_display_backend == 3) {
     ag_android_close();
@@ -1005,7 +988,7 @@ void ag_copybusy(char * wait) {
   CANVAS tmpc;
   ag_canvas(&tmpc, agw(), agh());
   ag_draw(&tmpc, &ag_c, 0, 0);
-  ag_rectopa(&tmpc, 0, 0, agw(), agh(), 0x0000, 180);
+  ag_rectopa(&tmpc, 0, 0, agw(), agh(), AG_COLOR_BLACK, 180);
   
   if (!(ag_fontready(0))) {
     ag_ccanvas(&tmpc);
@@ -1036,32 +1019,26 @@ void ag_copybusy(char * wait) {
     }
     
     alp = min(alp, 255);
-    ag_rectopa(&tmpc, 0, winY + i, agw(), 1, 0x0000, alp);
+    ag_rectopa(&tmpc, 0, winY + i, agw(), 1, AG_COLOR_BLACK, alp);
   }
   
-  ag_text(&tmpc, txtW, txtX, txtY, wait, 0xffff, 0);
+  ag_text(&tmpc, txtW, txtX, txtY, wait, AG_COLOR_WHITE, 0);
   ag_oncopybusy = 0;
   int bs_x = (agw() / 2) - (ag_busywinW / 2);
   int bs_y = (agh() / 2) + ag_fontheight(0) - (agdp() * 2);
   int bs_h = agdp() * 2;
   ag_roundgrad(&tmpc, bs_x - 3, bs_y - 3, ag_busywinW + 6, bs_h + 6, ag_rgb(140, 140, 140), ag_rgb(90, 90, 90), 3);
-  ag_roundgrad(&tmpc, bs_x - 2, bs_y - 2, ag_busywinW + 4, bs_h + 4, 0, 0, 2);
+  ag_roundgrad(&tmpc, bs_x - 2, bs_y - 2, ag_busywinW + 4, bs_h + 4, AG_COLOR_BLACK, AG_COLOR_BLACK, 2);
   
   if (ag_32 == 1) {
-    int x, y;
-    int lw = agw();
-    int lh = agh();
-    for (y = 0; y < lh; y++) {
-      int yp = y * lw;
-      for (x = 0; x < lw; x++) {
-        int xy  = yp + x;
-        color c = tmpc.data[xy];
-        ag_bz32[xy] = ag_rgb32(ag_r(c), ag_g(c), ag_b(c));
-      }
-    }
+    memcpy(ag_bz32, tmpc.data, (size_t) tmpc.sz);
   }
   else {
-    memcpy(ag_bz, tmpc.data, ag_fbsz);
+    int total16 = agw() * agh();
+    int k;
+    for (k = 0; k < total16; k++) {
+      ag_bz[k] = ag_rgbto16(tmpc.data[k]);
+    }
   }
   
   ag_ccanvas(&tmpc);
@@ -1154,7 +1131,7 @@ void ag_busyprogress() {
         for (y = bs_y; y < bs_y + bs_h; y++) {
           int yp = y * ag_16w;
           int xy  = yp + x;
-          ag_fbuf[xy] = ag_rgb(alp, alp, alp);
+          ag_fbuf[xy] = ag_rgbto16(ag_rgb(alp, alp, alp));
         }
       }
     }
@@ -1164,9 +1141,60 @@ void ag_busyprogress() {
     ag_sync();
   }
 }
-#ifdef __ARM_NEON__
+#ifdef AROMA_HAVE_NEON
 #include "neon/blt_neon.c"
+#else
+static void ag_neon_fill32(color * dst, color val, int n) {
+  int i;
+  for (i = 0; i < n; i++) dst[i] = val;
+}
+static void ag_neon_swizzle32_row(dword * dst, const color * src, int n,
+                                  int rps, int gps, int bps, int aps) {
+  int rsh = rps << 3, gsh = gps << 3, bsh = bps << 3;
+  dword ash = 0xFFU << (aps << 3);
+  int i;
+  for (i = 0; i < n; i++) {
+    color c = src[i];
+    dst[i] = (((dword) ag_r(c)) << rsh) | (((dword) ag_g(c)) << gsh) | (((dword) ag_b(c)) << bsh) | ash;
+  }
+}
+static void ag_neon_blend_const_row(color * dst, color src_col, byte alpha, int n) {
+  if (alpha == 0 || n <= 0) return;
+  if (alpha == 255) { ag_neon_fill32(dst, src_col | 0xFF000000U, n); return; }
+  uint32_t na = (uint32_t) alpha + ((uint32_t) alpha >> 7);
+  uint32_t fa = 256u - na;
+  uint32_t srb = (src_col & 0x00FF00FFu) * na;
+  uint32_t sgv = (src_col & 0x0000FF00u) * na;
+  int i;
+  for (i = 0; i < n; i++) {
+    uint32_t dc = dst[i];
+    uint32_t rb = (((dc & 0x00FF00FFu) * fa) + srb) >> 8;
+    uint32_t g  = (((dc & 0x0000FF00u) * fa) + sgv) >> 8;
+    dst[i] = 0xFF000000u | (rb & 0x00FF00FFu) | (g & 0x0000FF00u);
+  }
+}
+static void ag_neon_blend_buf_row(color * dst, const color * prev, const color * cur,
+                                  byte alpha, int n) {
+  uint32_t na = (uint32_t) alpha + ((uint32_t) alpha >> 7);
+  uint32_t fa = 256u - na;
+  int i;
+  for (i = 0; i < n; i++) {
+    uint32_t d = prev[i], s = cur[i];
+    if (s == d) {
+      dst[i] = s | 0xFF000000u;
+    } else {
+      uint32_t rb = (((d & 0x00FF00FFu) * fa) + ((s & 0x00FF00FFu) * na)) >> 8;
+      uint32_t g  = (((d & 0x0000FF00u) * fa) + ((s & 0x0000FF00u) * na)) >> 8;
+      dst[i] = 0xFF000000u | (rb & 0x00FF00FFu) | (g & 0x0000FF00u);
+    }
+  }
+}
+static void ag_neon_argb32_to_rgb565(word * dst, const color * src, int n) {
+  int i;
+  for (i = 0; i < n; i++) dst[i] = ag_rgbto16(src[i]);
+}
 #endif
+
 static inline byte * ag_target_fb32(void) {
   if (ag_display_backend == 2) {
     byte * back = ag_drm_backbuf();
@@ -1177,134 +1205,101 @@ static inline byte * ag_target_fb32(void) {
   return ag_fbuf32;
 }
 
-static void ag32canvas_to_fb(const word * src) {
+static void ag32canvas_to_fb_rect(const color * src, int rx1, int ry1, int rx2, int ry2) {
   byte * dst = ag_target_fb32();
   if (dst == NULL || src == NULL) {
     return;
   }
+  int lw = agw();
+  int lh = agh();
+  if (rx1 < 0) rx1 = 0;
+  if (ry1 < 0) ry1 = 0;
+  if (rx2 > lw) rx2 = lw;
+  if (ry2 > lh) ry2 = lh;
+  if (rx1 >= rx2 || ry1 >= ry2) {
+    return;
+  }
+
   int pw = (int) ag_fbv.xres;
   int ph = (int) ag_fbv.yres;
   int rsh = colorspace_positions[0];
   int gsh = colorspace_positions[1];
   int bsh = colorspace_positions[2];
+  int rps = rsh >> 3;
+  int gps = gsh >> 3;
+  int bps = bsh >> 3;
+  int aps = colorspace_positions[3] >> 3;
   dword alpha_mask = (0xffu << colorspace_positions[3]);
+  int stride = (int) ag_fbf.line_length;
 
   if (ag_rot == 0) {
+    int rw = rx2 - rx1;
     int y;
-#ifdef __ARM_NEON__
-    for (y = 0; y < ph; y++) {
-      int yp = y * pw;
-      int yd = (int) (ag_fbf.line_length * y);
-      aBlt32_neon(pw, (dword *) (dst + yd), src + yp, 1);
-    }
-#else
-    int x;
-    for (y = 0; y < ph; y++) {
-      int yp = y * pw;
-      int yd = (int) (ag_fbf.line_length * y);
-      for (x = 0; x < pw; x++) {
-        color c = src[yp + x];
-        *((dword *) (dst + yd + (x * agclp))) =
-          (ag_r(c) << rsh) | (ag_g(c) << gsh) | (ag_b(c) << bsh) | alpha_mask;
+    for (y = ry1; y < ry2; y++) {
+      const color * srow = src + (y * pw) + rx1;
+      dword * drow = (dword *) (dst + (y * stride) + (rx1 * agclp));
+      if (agclp == 4) {
+        ag_neon_swizzle32_row(drow, srow, rw, rps, gps, bps, aps);
+      }
+      else {
+        int x;
+        byte * dp = dst + (y * stride) + (rx1 * agclp);
+        for (x = 0; x < rw; x++) {
+          color c = srow[x];
+          dp[x * agclp + rps] = ag_r(c);
+          dp[x * agclp + gps] = ag_g(c);
+          dp[x * agclp + bps] = ag_b(c);
+        }
       }
     }
-#endif
     return;
   }
 
-  /* Full-screen rotated blit (90 / 180 / 270 deg clockwise) */
-  int lw = agw();
-  int lh = agh();
-  int stride = (int) ag_fbf.line_length;
+  /* Full-screen rotated dirty-rect blit (90 / 180 / 270 deg clockwise) */
   int lx, ly;
   if (ag_rot == 90) {
-    for (ly = 0; ly < lh; ly++) {
-      const word * srow = src + (ly * lw);
+    for (ly = ry1; ly < ry2; ly++) {
+      const color * srow = src + (ly * lw);
       int px = pw - 1 - ly;
       byte * dcol = dst + (px * agclp);
-      for (lx = 0; lx < lw; lx++) {
+      for (lx = rx1; lx < rx2; lx++) {
         color c = srow[lx];
         *((dword *) (dcol + (lx * stride))) =
-          (ag_r(c) << rsh) | (ag_g(c) << gsh) | (ag_b(c) << bsh) | alpha_mask;
+          (((dword) ag_r(c)) << rsh) | (((dword) ag_g(c)) << gsh) | (((dword) ag_b(c)) << bsh) | alpha_mask;
       }
     }
   }
   else if (ag_rot == 180) {
-    for (ly = 0; ly < lh; ly++) {
-      const word * srow = src + (ly * lw);
+    for (ly = ry1; ly < ry2; ly++) {
+      const color * srow = src + (ly * lw);
       byte * drow = dst + ((ph - 1 - ly) * stride);
-      for (lx = 0; lx < lw; lx++) {
+      for (lx = rx1; lx < rx2; lx++) {
         color c = srow[lx];
         *((dword *) (drow + ((pw - 1 - lx) * agclp))) =
-          (ag_r(c) << rsh) | (ag_g(c) << gsh) | (ag_b(c) << bsh) | alpha_mask;
+          (((dword) ag_r(c)) << rsh) | (((dword) ag_g(c)) << gsh) | (((dword) ag_b(c)) << bsh) | alpha_mask;
       }
     }
   }
   else { /* 270 deg clockwise */
-    for (ly = 0; ly < lh; ly++) {
-      const word * srow = src + (ly * lw);
+    for (ly = ry1; ly < ry2; ly++) {
+      const color * srow = src + (ly * lw);
       int px = ly;
       byte * dcol = dst + (px * agclp);
-      for (lx = 0; lx < lw; lx++) {
+      for (lx = rx1; lx < rx2; lx++) {
         color c = srow[lx];
         *((dword *) (dcol + ((ph - 1 - lx) * stride))) =
-          (ag_r(c) << rsh) | (ag_g(c) << gsh) | (ag_b(c) << bsh) | alpha_mask;
+          (((dword) ag_r(c)) << rsh) | (((dword) ag_g(c)) << gsh) | (((dword) ag_b(c)) << bsh) | alpha_mask;
       }
     }
   }
 }
 
+static void ag32canvas_to_fb(const color * src) {
+  ag32canvas_to_fb_rect(src, 0, 0, agw(), agh());
+}
+
 void ag32fbufcopy(dword * bfbz) {
-  byte * dst = ag_target_fb32();
-  if (dst == NULL || bfbz == NULL) {
-    return;
-  }
-  int pw = (int) ag_fbv.xres;
-  int ph = (int) ag_fbv.yres;
-  int rsh = colorspace_positions[0];
-  int gsh = colorspace_positions[1];
-  int bsh = colorspace_positions[2];
-  dword alpha_mask = (0xffu << colorspace_positions[3]);
-
-  if (ag_rot == 0) {
-    int y;
-#ifdef __ARM_NEON__
-    for (y = 0; y < ph; y++) {
-      int yp = y * pw;
-      int yd = (ag_fbf.line_length * y);
-      aMemcpyColorPos_neon((dword *) (dst + yd), (dword *) bfbz + yp, pw, 0);
-    }
-#else
-    int x;
-    for (y = 0; y < ph; y++) {
-      int yp = y * pw;
-      int yd = (ag_fbf.line_length * y);
-      for (x = 0; x < pw; x++) {
-        int xy = yp + x;
-        *((dword *) (dst + yd + (x * agclp))) =
-          (ag_r32(bfbz[xy]) << rsh) | (ag_g32(bfbz[xy]) << gsh) | (ag_b32(bfbz[xy]) << bsh) | alpha_mask;
-      }
-    }
-#endif
-    return;
-  }
-
-  int lw = agw();
-  int lh = agh();
-  int stride = (int) ag_fbf.line_length;
-  int lx, ly;
-  for (ly = 0; ly < lh; ly++) {
-    const dword * srow = bfbz + (ly * lw);
-    for (lx = 0; lx < lw; lx++) {
-      int px = lx, py = ly;
-      if (ag_rot == 90)       { px = pw - 1 - ly; py = lx; }
-      else if (ag_rot == 180) { px = pw - 1 - lx; py = ph - 1 - ly; }
-      else                    { px = ly;          py = ph - 1 - lx; }
-      dword v = srow[lx];
-      *((dword *) (dst + (py * stride) + (px * agclp))) =
-        (ag_r32(v) << rsh) | (ag_g32(v) << gsh) | (ag_b32(v) << bsh) | alpha_mask;
-    }
-  }
+  ag32canvas_to_fb_rect((const color *) bfbz, 0, 0, agw(), agh());
 }
 void ag16fbufcopy(word * bfbz) {
   int x, y;
@@ -1345,11 +1340,11 @@ void ag_drawcaret() {
             }
             else if (xpos < (ag_fbf.smem_len - 2)) {
               int  xp     = xpos / 2;
-              word fbc    = ag_fbuf[xp];
+              color fbc   = ag_16to32(ag_fbuf[xp]);
               byte nr     = 255 - ag_r(fbc);
               byte ng     = 255 - ag_g(fbc);
               byte nb     = 255 - ag_b(fbc);
-              ag_fbuf[xp] = ag_rgb(nr, ng, nb);
+              ag_fbuf[xp] = ag_rgbto16(ag_rgb(nr, ng, nb));
             }
           }
         }
@@ -1452,7 +1447,7 @@ void ag_refreshrate() {
 }
 
 byte ag_sync_locked = 0;
-//-- Sync Display
+//-- Sync Display (Dirty-Rect Coherent + NEON SIMD)
 void ag_sync() {
   //-- Always On Footer
   ag_isbusy = 0;
@@ -1461,18 +1456,68 @@ void ag_sync() {
     ag_refreshlock = 1;
     
     if (ag_32 == 1) {
-      ag32canvas_to_fb(ag_c.data);
+      int lw = agw();
+      int lh = agh();
+      int cx1 = ag_c.dirty ? ag_c.dirty_x1 : 0;
+      int cy1 = ag_c.dirty ? ag_c.dirty_y1 : 0;
+      int cx2 = ag_c.dirty ? ag_c.dirty_x2 : lw;
+      int cy2 = ag_c.dirty ? ag_c.dirty_y2 : lh;
+
+      /* Union with previous frame's dirty rect so double-buffered DRM/Android
+       * backbuffers never retain stale pixels across buffer swaps.
+       */
+      int bx1 = cx1, by1 = cy1, bx2 = cx2, by2 = cy2;
+      if (ag_prev_dirty) {
+        if (ag_prev_dx1 < bx1) bx1 = ag_prev_dx1;
+        if (ag_prev_dy1 < by1) by1 = ag_prev_dy1;
+        if (ag_prev_dx2 > bx2) bx2 = ag_prev_dx2;
+        if (ag_prev_dy2 > by2) by2 = ag_prev_dy2;
+      }
+      if (ag_caret[2] > 0) {
+        int crw = (int) ceil(((float) agdp()) / 2.0f) + 2;
+        if (ag_caret[0] < bx1) bx1 = ag_caret[0];
+        if (ag_caret[1] < by1) by1 = ag_caret[1];
+        if (ag_caret[0] + crw > bx2) bx2 = ag_caret[0] + crw;
+        if (ag_caret[1] + ag_caret[2] > by2) by2 = ag_caret[1] + ag_caret[2];
+      }
+
+      ag32canvas_to_fb_rect(ag_c.data, bx1, by1, bx2, by2);
       ag_drawcaret();
       ag_flush_backend();
-      if (ag_prev16 != NULL) {
-        memcpy(ag_prev16, ag_c.data, (size_t) ag_c.sz);
+
+      /* Update ag_prev32 only for the newly-dirtied region */
+      if (ag_prev32 != NULL && ag_c.data != NULL) {
+        int ux1 = (cx1 < 0) ? 0 : cx1;
+        int uy1 = (cy1 < 0) ? 0 : cy1;
+        int ux2 = (cx2 > lw) ? lw : cx2;
+        int uy2 = (cy2 > lh) ? lh : cy2;
+        if (ux1 == 0 && uy1 == 0 && ux2 == lw && uy2 == lh) {
+          memcpy(ag_prev32, ag_c.data, (size_t) ag_c.sz);
+        }
+        else if (ux1 < ux2 && uy1 < uy2) {
+          size_t row_bytes = (size_t)(ux2 - ux1) * sizeof(color);
+          int ry;
+          for (ry = uy1; ry < uy2; ry++) {
+            size_t off = (size_t) ry * (size_t) lw + (size_t) ux1;
+            memcpy(ag_prev32 + off, ag_c.data + off, row_bytes);
+          }
+        }
       }
+
+      ag_prev_dx1   = cx1;
+      ag_prev_dy1   = cy1;
+      ag_prev_dx2   = cx2;
+      ag_prev_dy2   = cy2;
+      ag_prev_dirty = 1;
+      ag_clear_dirty(&ag_c);
     }
     else {
-      memcpy(ag_b, ag_c.data, ag_fbsz);
-      if (ag_prev16 != NULL) {
-        memcpy(ag_prev16, ag_c.data, (size_t) ag_c.sz);
+      int total16 = agw() * agh();
+      ag_neon_argb32_to_rgb565(ag_b, ag_c.data, total16);
+      if (ag_prev32 != NULL) {
+        memcpy(ag_prev32, ag_c.data, (size_t) ag_c.sz);
       }
+      ag_clear_dirty(&ag_c);
       ag_refreshrate();
     }
     
@@ -1484,6 +1529,7 @@ void ag_sync_force() {
     ag_sync_locked = 0;
   }
   else {
+    ag_mark_dirty_all(&ag_c);
     ag_sync();
   }
 }
@@ -1493,9 +1539,9 @@ static void * ag_sync_fade_thread(void * cookie) {
   ag_sync_locked = 1;
   ag_refreshlock = 1;
   
-  if (frame > 0 && ag_prev16 != NULL && ag_c.data != NULL) {
+  if (frame > 0 && ag_prev32 != NULL && ag_c.data != NULL) {
     int total = agw() * agh();
-    word * blendbuf = (word *) malloc((size_t) total * sizeof(word));
+    color * blendbuf = (color *) malloc((size_t) total * sizeof(color));
     if (blendbuf != NULL) {
       long long t0 = ag_now_us();
       const long long dur_us = 160000LL;
@@ -1510,31 +1556,13 @@ static void * ag_sync_fade_thread(void * cookie) {
         byte perc = (byte) (ease * 255.0f);
         if (perc == 0) perc = 1;
         if (perc >= 254) break;
-        word na = (word) (perc + (perc >> 7));
-        word fa = (word) (256 - na);
-        const word * prev = ag_prev16;
-        const word * curr = ag_c.data;
-        int xy;
-        for (xy = 0; xy < total; xy++) {
-          word d = prev[xy];
-          word s = curr[xy];
-          if (s == d) {
-            blendbuf[xy] = s;
-          }
-          else {
-            blendbuf[xy] = (word) (
-              (((ag_r(d) * fa) + (ag_r(s) * na)) >> 11 << 11) |
-              (((ag_g(d) * fa) + (ag_g(s) * na)) >> 10 << 5) |
-              (((ag_b(d) * fa) + (ag_b(s) * na)) >> 11)
-            );
-          }
-        }
+        ag_neon_blend_buf_row(blendbuf, ag_prev32, ag_c.data, perc, total);
         if (ag_32 == 1) {
           ag32canvas_to_fb(blendbuf);
           ag_flush_backend();
         }
         else {
-          memcpy(ag_b, blendbuf, ag_fbsz);
+          ag_neon_argb32_to_rgb565(ag_b, blendbuf, total);
           ag_refreshrate();
         }
         if (ag_display_backend != 2 && ag_display_backend != 3) {
@@ -1547,6 +1575,8 @@ static void * ag_sync_fade_thread(void * cookie) {
   
   ag_refreshlock = 0;
   ag_sync_locked = 0;
+  ag_mark_dirty_all(&ag_c);
+  ag_prev_dirty = 0;
   ag_sync();
   return NULL;
 }
@@ -1724,13 +1754,20 @@ byte ag_blur(CANVAS * d, CANVAS * s, int radius) {
   ag_ccanvas(&tmp);
   return 1;
 }
-//-- CREATE CANVAS
+//-- CREATE CANVAS (Native 32-bit ARGB8888)
 void ag_canvas(CANVAS * c, int w, int h) {
-  c->w      = w;
-  c->h      = h;
-  c->sz     = (w * h * 2);
-  c->data   = (color *) malloc(c->sz);
-  memset(c->data, 0, c->sz);
+  c->w        = w;
+  c->h        = h;
+  c->sz       = (w * h * (int) sizeof(color));
+  c->data     = (color *) malloc((size_t) c->sz);
+  c->dirty_x1 = 0;
+  c->dirty_y1 = 0;
+  c->dirty_x2 = w;
+  c->dirty_y2 = h;
+  c->dirty    = 1;
+  if (c->data != NULL) {
+    ag_neon_fill32(c->data, AG_COLOR_BLACK, w * h);
+  }
 }
 
 //-- RELEASE CANVAS
@@ -1739,7 +1776,8 @@ void ag_ccanvas(CANVAS * c) {
     free(c->data);
   }
   
-  c->data = NULL;
+  c->data  = NULL;
+  c->dirty = 0;
 }
 
 //-- Get Main Canvas
@@ -1752,8 +1790,10 @@ void ag_blank(CANVAS * c) {
   if (c == NULL) {
     c = &ag_c;
   }
-  
-  memset(c->data, 0, c->sz);
+  if (c->data != NULL) {
+    ag_neon_fill32(c->data, AG_COLOR_BLACK, c->w * c->h);
+  }
+  ag_mark_dirty_all(c);
 }
 
 //-- Physical Panel Dimensions
@@ -1780,9 +1820,11 @@ void ag_set_rotation(int deg) {
   if (ag_display_backend != 0 && ag_c.data != NULL) {
     ag_c.w = agw();
     ag_c.h = agh();
-    memset(ag_c.data, 0, (size_t) ag_c.sz);
-    if (ag_prev16 != NULL) {
-      memset(ag_prev16, 0, (size_t) ag_c.sz);
+    ag_neon_fill32(ag_c.data, AG_COLOR_BLACK, ag_c.w * ag_c.h);
+    ag_mark_dirty_all(&ag_c);
+    ag_prev_dirty = 0;
+    if (ag_prev32 != NULL) {
+      ag_neon_fill32(ag_prev32, AG_COLOR_BLACK, ag_c.w * ag_c.h);
     }
   }
   ag_refreshlock = 0;
@@ -1908,22 +1950,23 @@ byte ag_draw_ex(CANVAS * dc, CANVAS * sc, int dx, int dy, int sx, int sy, int sw
   }
   
   int y;
-  int pos_sr_x = sr_x * 2;
-  int pos_ds_x = ds_x * 2;
-  int pos_sc_w = sc->w * 2;
-  int pos_dc_w = dc->w * 2;
-  int copy_sz  = sr_w * 2;
+  int bpp      = (int) sizeof(color);
+  int pos_sr_x = sr_x * bpp;
+  int pos_ds_x = ds_x * bpp;
+  int pos_sc_w = sc->w * bpp;
+  int pos_dc_w = dc->w * bpp;
+  int copy_sz  = sr_w * bpp;
   byte * src   = ((byte *) sc->data);
   byte * dst   = ((byte *) dc->data);
   
   for (y = 0; y < sr_h; y++) {
     memcpy(
-      dst + ((ds_y + y)*pos_dc_w) + pos_ds_x,
-      src + ((sr_y + y)*pos_sc_w) + pos_sr_x,
+      dst + ((ds_y + y) * pos_dc_w) + pos_ds_x,
+      src + ((sr_y + y) * pos_sc_w) + pos_sr_x,
       copy_sz
     );
   }
-  
+  ag_mark_dirty(dc, ds_x, ds_y, sr_w, sr_h);
   return 1;
 }
 
@@ -1955,13 +1998,17 @@ color * agxy(CANVAS * _b, int x, int y) {
 
 //-- SetPixel
 byte ag_setpixel(CANVAS * _b, int x, int y, color cl) {
+  if (_b == NULL) {
+    _b = &ag_c;
+  }
   color * c = agxy(_b, x, y);
   
   if (c == NULL) {
     return 0;
   }
   
-  c[0] = cl;
+  c[0] = cl | 0xFF000000U;
+  ag_mark_dirty(_b, x, y, 1, 1);
   return 1;
 }
 
@@ -2007,7 +2054,8 @@ byte ag_subpixel(CANVAS * _b, int x, int y, color cl, byte l) {
     return 0;
   }
   
-  c[0]   =  ag_calculatealpha(c[0], cl, l);
+  c[0] = ag_calculatealpha(c[0], cl, l);
+  ag_mark_dirty(_b, x, y, 1, 1);
   return 1;
 }
 
@@ -2047,113 +2095,55 @@ dword ag_subpixelget32(CANVAS * _b, int x, int y, dword cl, byte l) {
   
   return ag_calculatealpha16to32(c[0], cl, l);
 }
-//-- Draw Rectangle
+//-- Draw Rectangle (NEON SIMD Fill + Dirty-Rect)
 byte ag_rect(CANVAS * _b, int x, int y, int w, int h, color cl) {
   if (_b == NULL) {
     _b = &ag_c;
   }
   
-  //-- FIXING
   int x2 = x + w;
-  
-  if (x2 > _b->w) {
-    x2 = _b->w;
-  }
-  
+  if (x2 > _b->w) x2 = _b->w;
   int y2 = y + h;
-  
-  if (y2 > _b->h) {
-    y2 = _b->h;
-  }
-  
-  if (x < 0) {
-    x = 0;
-  }
-  
-  if (y < 0) {
-    y = 0;
-  }
+  if (y2 > _b->h) y2 = _b->h;
+  if (x < 0) x = 0;
+  if (y < 0) y = 0;
   
   w = x2 - x;
   h = y2 - y;
-  //-- LOOPS
-  int xx, yy;
-  
-  for (yy = y; yy < y2; yy++) {
-    int i = yy * _b->w;
-    
-    for (xx = x; xx < x2; xx++) {
-      _b->data[i + xx] = cl;
-    }
+  if (w <= 0 || h <= 0) {
+    return 1;
   }
-  
+  color fill = cl | 0xFF000000U;
+  int yy;
+  for (yy = y; yy < y2; yy++) {
+    ag_neon_fill32(_b->data + (yy * _b->w) + x, fill, w);
+  }
+  ag_mark_dirty(_b, x, y, w, h);
   return 1;
 }
-//-- Draw Rectangle
+//-- Draw Translucent Rectangle (NEON SIMD Blend + Dirty-Rect)
 byte ag_rectopa(CANVAS * _b, int x, int y, int w, int h, color cl, byte l) {
   if (_b == NULL) {
     _b = &ag_c;
   }
   
-  //-- FIXING
   int x2 = x + w;
-  
-  if (x2 > _b->w) {
-    x2 = _b->w;
-  }
-  
+  if (x2 > _b->w) x2 = _b->w;
   int y2 = y + h;
-  
-  if (y2 > _b->h) {
-    y2 = _b->h;
-  }
-  
-  if (x < 0) {
-    x = 0;
-  }
-  
-  if (y < 0) {
-    y = 0;
-  }
+  if (y2 > _b->h) y2 = _b->h;
+  if (x < 0) x = 0;
+  if (y < 0) y = 0;
   
   w = x2 - x;
   h = y2 - y;
-  byte ll = 255 - l;
-  int sr  = ag_r(cl);
-  int sg  = ag_g(cl);
-  int sb  = ag_b(cl);
-  //-- LOOPS
-  int xx, yy;
-  
-  for (yy = y; yy < y2; yy++) {
-    byte er = 0;
-    byte eg = 0;
-    byte eb = 0;
-    
-    for (xx = x; xx < x2; xx++) {
-      color * cv = agxy(_b, xx, yy);
-      
-      if (cv[0] != cl) {
-        byte  ralpha = 255 - l;
-        byte r = min(((byte) (((((int) ag_r(cv[0])) * ll) + (sr * l)) >> 8)) + er, 255);
-        byte g = min(((byte) (((((int) ag_g(cv[0])) * ll) + (sg * l)) >> 8)) + eg, 255);
-        byte b = min(((byte) (((((int) ag_b(cv[0])) * ll) + (sb * l)) >> 8)) + eb, 255);
-        byte nr = ag_close_r(r);
-        byte ng = ag_close_g(g);
-        byte nb = ag_close_b(b);
-        er     = r - nr;
-        eg     = g - ng;
-        eb     = b - nb;
-        cv[0]  = ag_rgb(nr, ng, nb);
-      }
-      else {
-        er = 0;
-        eg = 0;
-        eb = 0;
-      }
-    }
+  if (w <= 0 || h <= 0 || l == 0) {
+    return 1;
   }
-  
+  int yy;
+  for (yy = y; yy < y2; yy++) {
+    ag_neon_blend_const_row(_b->data + (yy * _b->w) + x, cl | 0xFF000000U, l, w);
+  }
+  ag_mark_dirty(_b, x, y, w, h);
   return 1;
 }
 //-- Draw Rounded Gradient Rectangle
@@ -2286,89 +2276,55 @@ byte ag_roundgrad_ex(CANVAS * _b, int x, int y, int w, int h, color cl1, color c
   //-- FIXING
   int x2 = x + w;
   int y2 = y + h;
-  //-- QUARTZ ERRORS BUFFER
   int xx, yy;
-  /*
-  int qz      = w * h * 3;
-  byte * qe   = (byte*) malloc(qz);
-  memset(qe,0,qz);
-  */
-  byte qepos  = 0;
-  int  qz     = w * 6;
-  byte * qe   = malloc(qz);
-  memset(qe, 0, qz);
-  
-  //-- LOOPS
-  for (yy = y; yy < y2; yy++) {
-    //-- Vertical Pos
-    int z   = yy * _b->w;
-    //int zq  = (yy-y) * w;
-    //-- Calculate Row Color
-    byte falpha = (byte) min((((float) 255 / h) * (yy - y)), 255);
-    dword linecolor = ag_calculatealphaTo32(cl1, cl2, falpha);
-    byte r = ag_r32(linecolor);
-    byte g = ag_g32(linecolor);
-    byte b = ag_b32(linecolor);
-    //byte dither_y = yy % 8;
-    int qp = ((yy - y) % 2);
-    int qn = qp ? 0 : 1;
-    memset(qe + (qn * w * 3), 0, w * 3);
-    
-    for (xx = x; xx < x2; xx++) {
-      int qx = (qp * w + (xx - x)) * 3;
-      color * dx = agxy(_b, xx, yy);
-      
-      if (dx != NULL) {
-        int absy = yy - y;
-        dword curpix = ag_rgb32(r, g, b);
-        
-        if (roundsz > 0) {
-          // tlr, trr, blr, brr //
-          if ((tlr) && (xx - x < roundsz) && (absy < roundsz)) {
-            int absx = xx - x;
-            curpix = ag_subpixelget32(_b, xx, yy, curpix, rndata[absy * roundsz + absx]);
-          }
-          else if ((trr) && (xx >= (w + x) - roundsz) && (absy < roundsz)) {
-            int absx = roundsz - ((xx + roundsz) - (x + w)) - 1;
-            curpix = ag_subpixelget32(_b, xx, yy, curpix, rndata[absy * roundsz + absx]);
-          }
-          else if ((blr) && (xx - x < roundsz) && (yy >= (h + y) - roundsz)) {
-            int absx = xx - x;
-            int abyy = roundsz - ((yy + roundsz) - (y + h)) - 1;
-            curpix = ag_subpixelget32(_b, xx, yy, curpix, rndata[abyy * roundsz + absx]);
-          }
-          else if ((brr) && (xx >= (w + x) - roundsz) && (yy >= (h + y) - roundsz)) {
-            int absx = roundsz - ((xx + roundsz) - (x + w)) - 1;
-            int abyy = roundsz - ((yy + roundsz) - (y + h)) - 1;
-            curpix = ag_subpixelget32(_b, xx, yy, curpix, rndata[abyy * roundsz + absx]);
-          }
-        }
-        
-        //-- Amarullz Dithering
-        /*
-        byte old_r = (byte) min(((int) ag_r32(curpix)) + ((int) qe[qx]),  255);
-        byte old_g = (byte) min(((int) ag_g32(curpix)) + ((int) qe[qx+1]),255);
-        byte old_b = (byte) min(((int) ag_b32(curpix)) + ((int) qe[qx+2]),255);
-        byte new_r = ag_close_r(old_r);
-        byte new_g = ag_close_g(old_g);
-        byte new_b = ag_close_b(old_b);
-        byte err_r = old_r - new_r;
-        byte err_g = old_g - new_g;
-        byte err_b = old_b - new_b;
-        
-        ag_dither(qe,qp,qx,xx-x,yy-y,w,h,err_r,err_g,err_b);
-        */
-        //dx[0] = ag_rgb( ((byte) new_r), ((byte) new_g), ((byte) new_b) );
-        dx[0] = ag_dodither(xx, yy, curpix);
-      }
+  int cx1 = (x < 0) ? 0 : x;
+  int cx2 = (x2 > _b->w) ? _b->w : x2;
+  int cy1 = (y < 0) ? 0 : y;
+  int cy2 = (y2 > _b->h) ? _b->h : y2;
+
+  //-- LOOPS (Native 32-bit ARGB8888 + NEON interior row fill, zero error-diffusion overhead)
+  for (yy = cy1; yy < cy2; yy++) {
+    int absy = yy - y;
+    byte falpha = (h > 0) ? (byte) min((((float) 255 / h) * absy), 255) : 0;
+    color linecolor = (cl1 == cl2) ? (cl1 | 0xFF000000U) : ag_calculatealpha(cl1, cl2, falpha);
+
+    byte in_top = (roundsz > 0 && absy < roundsz);
+    byte in_bot = (roundsz > 0 && yy >= y2 - roundsz);
+    int left_end  = (in_top && tlr) || (in_bot && blr) ? min(x + roundsz, cx2) : cx1;
+    int right_beg = (in_top && trr) || (in_bot && brr) ? max(x2 - roundsz, left_end) : cx2;
+    if (left_end < cx1) left_end = cx1;
+    if (right_beg > cx2) right_beg = cx2;
+
+    color * row = _b->data + (yy * _b->w);
+
+    /* Left rounded corner AA pixels */
+    for (xx = cx1; xx < left_end; xx++) {
+      int absx = xx - x;
+      int abyy = in_top ? absy : (roundsz - ((yy + roundsz) - y2) - 1);
+      byte a = rndata[abyy * roundsz + absx];
+      if (a == 255) row[xx] = linecolor;
+      else if (a > 0) row[xx] = ag_calculatealpha(row[xx], linecolor, a);
+    }
+
+    /* Fast NEON solid span across the flat interior */
+    if (right_beg > left_end) {
+      ag_neon_fill32(row + left_end, linecolor, right_beg - left_end);
+    }
+
+    /* Right rounded corner AA pixels */
+    for (xx = right_beg; xx < cx2; xx++) {
+      int absx = roundsz - ((xx + roundsz) - x2) - 1;
+      int abyy = in_top ? absy : (roundsz - ((yy + roundsz) - y2) - 1);
+      byte a = rndata[abyy * roundsz + absx];
+      if (a == 255) row[xx] = linecolor;
+      else if (a > 0) row[xx] = ag_calculatealpha(row[xx], linecolor, a);
     }
   }
   
   if (roundsz > 0) {
-    free (rndata);
+    free(rndata);
   }
-  
-  free (qe);
+  ag_mark_dirty(_b, cx1, cy1, cx2 - cx1, cy2 - cy1);
   return 1;
 }
 
@@ -3619,14 +3575,15 @@ void ag_takescreenshoot() {
       memcpy(saved, ag_c.data, ag_c.sz);
       int fw = agdp() * 2;
       if (fw < 4) fw = 4;
-      ag_rectopa(&ag_c, 0, 0, ag_c.w, ag_c.h, 0xffff, 110);
-      ag_rect(&ag_c, 0, 0, ag_c.w, fw, 0xffff);
-      ag_rect(&ag_c, 0, ag_c.h - fw, ag_c.w, fw, 0xffff);
-      ag_rect(&ag_c, 0, 0, fw, ag_c.h, 0xffff);
-      ag_rect(&ag_c, ag_c.w - fw, 0, fw, ag_c.h, 0xffff);
+      ag_rectopa(&ag_c, 0, 0, ag_c.w, ag_c.h, AG_COLOR_WHITE, 110);
+      ag_rect(&ag_c, 0, 0, ag_c.w, fw, AG_COLOR_WHITE);
+      ag_rect(&ag_c, 0, ag_c.h - fw, ag_c.w, fw, AG_COLOR_WHITE);
+      ag_rect(&ag_c, 0, 0, fw, ag_c.h, AG_COLOR_WHITE);
+      ag_rect(&ag_c, ag_c.w - fw, 0, fw, ag_c.h, AG_COLOR_WHITE);
       ag_sync();
       usleep(95000);
       memcpy(ag_c.data, saved, ag_c.sz);
+      ag_mark_dirty_all(&ag_c);
       ag_sync();
       ag_refreshlock = 0;
       free(saved);

@@ -516,7 +516,7 @@ static int afm_action_sheet(AWINDOWP parent, const char * title,
   CANVAS bg;
   ag_canvas(&bg, agw(), agh());
   ag_draw(&bg, agc(), 0, 0);
-  ag_rectopa(&bg, 0, 0, agw(), agh(), 0x0000, 175);
+  ag_rectopa(&bg, 0, 0, agw(), agh(), AG_COLOR_BLACK, 175);
   afm_draw_modal_chrome(&bg, winX, winY, winW, winH, titH, title);
 
   AWINDOWP hWin = aw(&bg);
@@ -636,7 +636,7 @@ byte afm_input_dialog_ex(AWINDOWP parent, const char * title, const char * desc,
     CANVAS bg;
     ag_canvas(&bg, agw(), agh());
     ag_draw(&bg, agc(), 0, 0);
-    ag_rectopa(&bg, 0, 0, agw(), agh(), 0x0000, 185);
+    ag_rectopa(&bg, 0, 0, agw(), agh(), AG_COLOR_BLACK, 185);
     afm_draw_modal_chrome(&bg, winX, winY, winW, winH, titH, title);
 
     if (descH > 0 && desc != NULL && desc[0] != '\0') {

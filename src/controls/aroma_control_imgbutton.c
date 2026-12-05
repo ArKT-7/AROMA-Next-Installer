@@ -280,7 +280,7 @@ ACONTROLP imgbtn_reinit(
     }
   }
   else {
-    dword hl1 = ag_calchighlight(acfg()->controlbg, acfg()->controlbg_g);
+    colorpair hl1 = ag_calchighlight(acfg()->controlbg, acfg()->controlbg_g);
     ag_draw_ex(&d->control, win->bg, 0, 0, x, y, w, h);
     
     if (!isflat) {
@@ -292,7 +292,7 @@ ACONTROLP imgbtn_reinit(
                      (agdp()*acfg()->btnroundsz) - 1
                     );
         ag_roundgrad(&d->control, 2, 2, w - 4, h - 4, acfg()->controlbg, acfg()->controlbg_g, (agdp()*acfg()->btnroundsz) - 2);
-        ag_roundgrad_ex(&d->control, 2, 2, w - 4, (h - 4) / 2, LOWORD(hl1), HIWORD(hl1), (agdp()*acfg()->btnroundsz) - 2, 1, 1, 0, 0);
+        ag_roundgrad_ex(&d->control, 2, 2, w - 4, (h - 4) / 2, AG_LO_COLOR(hl1), AG_HI_COLOR(hl1), (agdp()*acfg()->btnroundsz) - 2, 1, 1, 0, 0);
       }
     }
     
@@ -310,7 +310,7 @@ ACONTROLP imgbtn_reinit(
       if (!atheme_draw("img.button.push", &d->control_pushed, 0, 0, w, h)) {
         ag_roundgrad(&d->control_pushed, 0, 0, w, h, acfg()->border, acfg()->border_g, (agdp()*acfg()->btnroundsz));
         ag_roundgrad(&d->control_pushed, 1, 1, w - 2, h - 2, acfg()->selectbg, pshad, (agdp()*acfg()->btnroundsz) - 1);
-        ag_roundgrad_ex(&d->control_pushed, 1, 1, w - 2, (h - 2) / 2, LOWORD(hl1), HIWORD(hl1), (agdp()*acfg()->btnroundsz) - 1, 1, 1, 0, 0);
+        ag_roundgrad_ex(&d->control_pushed, 1, 1, w - 2, (h - 2) / 2, AG_LO_COLOR(hl1), AG_HI_COLOR(hl1), (agdp()*acfg()->btnroundsz) - 1, 1, 1, 0, 0);
       }
       
       ag_textf(&d->control_pushed, txtDrawW, txtx + 1, txty + 1, vtext, acfg()->selectbg_g, 0);
@@ -322,7 +322,7 @@ ACONTROLP imgbtn_reinit(
       if (!atheme_draw("img.button", &d->control_pushed, 0, 0, w, h)) {
         ag_roundgrad(&d->control_pushed, wadd, wadd, w - wdel, h - wdel, acfg()->border, acfg()->border_g, (agdp()*acfg()->btnroundsz));
         ag_roundgrad(&d->control_pushed, wadd + 1, wadd + 1, w - (2 + wdel), h - (2 + wdel), acfg()->controlbg, acfg()->controlbg_g, (agdp()*acfg()->btnroundsz) - 1);
-        ag_roundgrad_ex(&d->control_pushed, wadd + 1, wadd + 1, w - (2 + wdel), (h - (1 + wdel)) / 2, LOWORD(hl1), HIWORD(hl1), (agdp()*acfg()->btnroundsz) - 1, 1, 1, 0, 0);
+        ag_roundgrad_ex(&d->control_pushed, wadd + 1, wadd + 1, w - (2 + wdel), (h - (1 + wdel)) / 2, AG_LO_COLOR(hl1), AG_HI_COLOR(hl1), (agdp()*acfg()->btnroundsz) - 1, 1, 1, 0, 0);
       }
       
       ag_textf(&d->control_pushed, txtDrawW, txtx + 1, txty + 1, vtext, acfg()->controlbg, 0);
@@ -337,7 +337,7 @@ ACONTROLP imgbtn_reinit(
       if (!atheme_draw("img.button.focus", &d->control_focused, 0, 0, w, h)) {
         ag_roundgrad(&d->control_focused, wadd, wadd, w - wdel, h - wdel, acfg()->border, acfg()->border_g, (agdp()*acfg()->btnroundsz));
         ag_roundgrad(&d->control_focused, wadd + 1, wadd + 1, w - (wdel + 2), h - (wdel + 2), acfg()->selectbg, acfg()->selectbg_g, (agdp()*acfg()->btnroundsz) - 1);
-        ag_roundgrad_ex(&d->control_focused, wadd + 1, wadd + 1, w - (wdel + 2), (h - (wdel + 2)) / 2, LOWORD(hl1), HIWORD(hl1), (agdp()*acfg()->btnroundsz) - 1, 1, 1, 0, 0);
+        ag_roundgrad_ex(&d->control_focused, wadd + 1, wadd + 1, w - (wdel + 2), (h - (wdel + 2)) / 2, AG_LO_COLOR(hl1), AG_HI_COLOR(hl1), (agdp()*acfg()->btnroundsz) - 1, 1, 1, 0, 0);
       }
       
       ag_textf(&d->control_focused, txtDrawW, txtx + 1, txty + 1, vtext, acfg()->selectbg_g, 0);

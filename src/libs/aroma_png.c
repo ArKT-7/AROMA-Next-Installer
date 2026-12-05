@@ -1041,13 +1041,10 @@ byte apng_save_rgb565(const char * filepath, const CANVAS * cv) {
     const color * src = cv->data + ((size_t) y * (size_t) cv->w);
     png_bytep dst = row;
     for (x = 0; x < cv->w; x++) {
-      word px = src[x];
-      byte r5 = (byte)((px >> 11) & 0x1F);
-      byte g6 = (byte)((px >> 5) & 0x3F);
-      byte b5 = (byte)(px & 0x1F);
-      *dst++ = (byte)((r5 << 3) | (r5 >> 2));
-      *dst++ = (byte)((g6 << 2) | (g6 >> 4));
-      *dst++ = (byte)((b5 << 3) | (b5 >> 2));
+      color px = src[x];
+      *dst++ = ag_r(px);
+      *dst++ = ag_g(px);
+      *dst++ = ag_b(px);
     }
     png_write_row(png_ptr, row);
   }

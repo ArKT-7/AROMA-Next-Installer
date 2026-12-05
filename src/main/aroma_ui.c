@@ -291,7 +291,7 @@ static void aui_apply_accent_colors(void) {
     return;
   }
 
-  color c1 = 0, c2 = 0, cfg_fg = 0xFFFF, glow = 0;
+  color c1 = 0, c2 = 0, cfg_fg = AG_COLOR_WHITE, glow = 0;
   byte matched = 1;
 
   if (strcmp(aroma_user_accent, "blue") == 0) {
@@ -318,7 +318,7 @@ static void aui_apply_accent_colors(void) {
   else if (aroma_user_accent[0] == '#' && (strlen(aroma_user_accent) == 4 || strlen(aroma_user_accent) == 7)) {
     c1 = strtocolor(aroma_user_accent);
     c2 = ag_calpushad(c1);
-    glow = ag_calculatealpha(c1, 0xFFFF, 75);
+    glow = ag_calculatealpha(c1, AG_COLOR_WHITE, 75);
     int lum = (ag_r(c1) * 299 + ag_g(c1) * 587 + ag_b(c1) * 114) / 1000;
     cfg_fg = (lum > 155) ? strtocolor("#000000") : strtocolor("#FFFFFF");
   }
@@ -765,7 +765,7 @@ void aui_redraw() {
   int elmP  = agdp() * 2;
   int capH  = ag_fontheight(1) + (elmP * 2);
   aui_minY  = sbH + capH;
-  ag_rect(&aui_bg, 0, 0, agw(), agh(), 0x0000);
+  ag_rect(&aui_bg, 0, 0, agw(), agh(), AG_COLOR_BLACK);
   
   //-- Background
   if (!atheme_id_draw(0, &aui_bg, 0, 0, agw(), agh())) {
@@ -2405,8 +2405,8 @@ Value * AROMA_VIEWBOX(const char * name, State * state, int argc, Expr * argv[])
     
     //-- Draw Separator
     if (!isplain) {
-      color sepcl = ag_calculatealpha(acfg()->winbg, 0x0000, 80);
-      color sepcb = ag_calculatealpha(acfg()->winbg, 0xffff, 127);
+      color sepcl = ag_calculatealpha(acfg()->winbg, AG_COLOR_BLACK, 80);
+      color sepcb = ag_calculatealpha(acfg()->winbg, AG_COLOR_WHITE, 127);
       ag_rect(&aui_win_bg, tifX, tifY + pad + txtH, chkW - ((pad * 2) + imgA), 1, sepcl);
       ag_rect(&aui_win_bg, tifX, tifY + pad + txtH + 1, chkW - ((pad * 2) + imgA), 1, sepcb);
     }
