@@ -66,6 +66,8 @@ static PNGFONTS                        AG_BIG_FONT;
 static byte                            AG_SMALL_FONT_FT = 0; //-- Small Font is Freetype
 static byte                            AG_BIG_FONT_FT = 0;  //-- Big Font is Freetype
 static int                             ag_dp;          //-- Device Pixel
+static int                             ag_base_dp = 0; //-- Unscaled balanced DP
+static int                             ag_ui_scale_pct = 100; //-- User UI scale (%)
 static byte                            agclp;
 static byte                            ag_font_onload = 0;
 static byte                            ag_oncopybusy = 0;
@@ -341,6 +343,64 @@ static int ag_calc_dp(int w, int h) {
   return dp;
 }
 
+static int ag_compute_scaled_dp(int base_dp, int pct) {
+  const char * env_dp = getenv("AROMA_DP");
+  if (env_dp && env_dp[0]) {
+    int v = atoi(env_dp);
+    if (v >= 1 && v <= 16) {
+      return v;
+    }
+  }
+  if (base_dp < 1) {
+    base_dp = 1;
+  }
+  if (pct <= 0 || pct == 100) {
+    return base_dp;
+  }
+  int dp = (base_dp * pct + 50) / 100;
+  if (pct <= 78 && dp >= base_dp - 1 && base_dp > 3) {
+    dp = base_dp - 2;
+  }
+  if (pct < 100 && dp >= base_dp && base_dp > 2) {
+    dp = base_dp - 1;
+  }
+  if (pct > 100 && dp <= base_dp && base_dp < 16) {
+    dp = base_dp + 1;
+  }
+  if (pct >= 135 && dp <= base_dp + 1 && base_dp + 2 <= 16) {
+    dp = base_dp + 2;
+  }
+  if (pct >= 155 && dp <= base_dp + 2 && base_dp + 3 <= 16) {
+    dp = base_dp + 3;
+  }
+  if (dp < 2) dp = 2;
+  if (dp > 16) dp = 16;
+  return dp;
+}
+
+int ag_get_base_dp(void) {
+  if (ag_base_dp > 0) return ag_base_dp;
+  return (ag_dp > 0) ? ag_dp : 3;
+}
+
+int ag_get_ui_scale(void) {
+  return ag_ui_scale_pct;
+}
+
+int ag_calc_scaled_dp(int pct) {
+  return ag_compute_scaled_dp(ag_get_base_dp(), pct);
+}
+
+void ag_set_ui_scale(int pct) {
+  if (pct < 60 || pct > 200) {
+    pct = 100;
+  }
+  ag_ui_scale_pct = pct;
+  if (ag_base_dp > 0) {
+    ag_dp = ag_compute_scaled_dp(ag_base_dp, ag_ui_scale_pct);
+  }
+}
+
 static byte ag_init_fbdev() {
   const char * fb_paths[2] = { AROMA_FRAMEBUFFER, AROMA_FRAMEBUFFER_ALT };
   int i;
@@ -364,7 +424,8 @@ static byte ag_init_fbdev() {
 
   ag_canvas(&ag_c, ag_fbv.xres, ag_fbv.yres);
   ag_prev16 = (word *) calloc((size_t) ag_fbv.xres * (size_t) ag_fbv.yres, sizeof(word));
-  ag_dp = ag_calc_dp((int) ag_fbv.xres, (int) ag_fbv.yres);
+  ag_base_dp = ag_calc_dp((int) ag_fbv.xres, (int) ag_fbv.yres);
+  ag_dp      = ag_compute_scaled_dp(ag_base_dp, ag_ui_scale_pct);
   agclp   = (ag_fbv.bits_per_pixel >> 3);
   if (agclp == 0) {
     agclp = 4;
@@ -495,7 +556,8 @@ static byte ag_init_drm() {
 
   ag_canvas(&ag_c, w, h);
   ag_prev16 = (word *) calloc((size_t) w * (size_t) h, sizeof(word));
-  ag_dp = ag_calc_dp(w, h);
+  ag_base_dp = ag_calc_dp(w, h);
+  ag_dp      = ag_compute_scaled_dp(ag_base_dp, ag_ui_scale_pct);
   ag_blank(NULL);
   ag_display_backend = 2;
   return 1;
@@ -533,7 +595,8 @@ static byte ag_init_android() {
 
   ag_canvas(&ag_c, w, h);
   ag_prev16 = (word *) calloc((size_t) w * (size_t) h, sizeof(word));
-  ag_dp = ag_calc_dp(w, h);
+  ag_base_dp = ag_calc_dp(w, h);
+  ag_dp      = ag_compute_scaled_dp(ag_base_dp, ag_ui_scale_pct);
   ag_blank(NULL);
   ag_display_backend = 3;
   return 1;
@@ -1739,7 +1802,9 @@ int agdp() {
   return ag_dp;
 }
 void set_agdp(int dp) {
-  ag_dp = dp;
+  if (dp < 1) dp = 1;
+  ag_base_dp = dp;
+  ag_dp = (ag_ui_scale_pct == 100) ? dp : ag_compute_scaled_dp(ag_base_dp, ag_ui_scale_pct);
 }
 
 //-- Convert String to Color

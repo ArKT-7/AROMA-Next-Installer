@@ -603,7 +603,7 @@ byte afm_input_dialog_ex(AWINDOWP parent, const char * title, const char * desc,
   byte running = 1;
 
   int pad   = agdp() * 3;
-  int winW  = agw() - (pad * 2);
+  int winW  = aw_modal_width(pad, 250);
   int inW   = winW - (pad * 2);
   int titH  = ag_fontheight(1) + (pad * 2);
   int descH = 0;
@@ -623,7 +623,7 @@ byte afm_input_dialog_ex(AWINDOWP parent, const char * title, const char * desc,
     btnH = agdp() * 16;
     winH = titH + descH + boxH + (keyH * 4) + btnH + (kpad * 5) + (pad * 4);
   }
-  int winX  = pad;
+  int winX  = (agw() - winW) / 2;
   int winY  = (agh() - winH) / 2;
   if (winY < pad) winY = pad;
   int inX   = winX + pad;
@@ -2583,14 +2583,14 @@ byte afm_run(AWINDOWP parent, const char * start_path) {
     }
 
     /* Bottom Navigation Bar: 1:1 matched to AROMA-Next-Installer (Back/Up | Vertical 3-Dot Menu | Exit) */
-    int nPad    = agdp() * 2;
     int nHeight = navH;
-    int nWidth  = (agw() - (nPad * 2) - nHeight) / 2;
+    int nLeft = 0, nWidth = 0;
+    aui_calc_nav_geom(nHeight, &nLeft, &nWidth);
     int nY      = agh() - navH;
-    imgbtn(hWin, nPad, nY, nWidth, nHeight, aui_back_icon(),
+    imgbtn(hWin, nLeft, nY, nWidth, nHeight, aui_back_icon(),
            (view_mode == AFM_VIEW_FILES && strcmp(cur_path, "/") != 0) ? "Up" : acfg()->text_back, 4, 5);
-    imgbtn(hWin, nPad + nWidth, nY, nHeight, nHeight, aui_menu_icon(), NULL, 4, 200);
-    imgbtn(hWin, nPad + nWidth + nHeight, nY, nWidth, nHeight, aui_next_icon(), "Exit", 5, 4);
+    imgbtn(hWin, nLeft + nWidth, nY, nHeight, nHeight, aui_menu_icon(), NULL, 4, 200);
+    imgbtn(hWin, nLeft + nWidth + nHeight, nY, nWidth, nHeight, aui_next_icon(), "Exit", 5, 4);
 
     aw_show_ex(hWin, first_draw ? 5 : 4, 0, active_tab_btn);
     first_draw = 0;
