@@ -55,6 +55,7 @@
 
 extern unsigned char ag_android_is_booted_env(void);
 extern unsigned char a_is_paused_pid(int pid);
+extern void a_emergency_resume_ancestors(void);
 
 #ifndef __NR_pidfd_open
 #define __NR_pidfd_open 434
@@ -191,6 +192,22 @@ static int ag_drm_watchdog_timeout_ms(void) {
   return 1800;
 }
 
+static void ag_drm_wd_write(int fd, const char * buf, size_t len) {
+  size_t off = 0;
+  while (off < len) {
+    ssize_t w = write(fd, buf + off, len - off);
+    if (w > 0) {
+      off += (size_t) w;
+    }
+    else if (w < 0 && errno == EINTR) {
+      continue;
+    }
+    else {
+      break;
+    }
+  }
+}
+
 static void * ag_drm_watchdog_thread(void * arg) {
   AROMA_DRM_WATCHDOG * wd = (AROMA_DRM_WATCHDOG *) arg;
   struct timespec ts;
@@ -210,33 +227,41 @@ static void * ag_drm_watchdog_thread(void * arg) {
   pthread_mutex_unlock(&wd->mtx);
 
   if (!is_done) {
-    FILE * fp = fopen("/tmp/ani-drm.log", "w");
-    if (fp) {
-      fprintf(fp,
-              "AROMA-Next DRM/KMS Watchdog Triggered\n"
-              "stage=%s\n"
-              "card=%s\n"
-              "inherited_fd=%u\n"
-              "conn_id=%u crtc_id=%u plane_id=%u\n"
-              "mode=%ux%u@%uHz fmt=0x%08x\n"
-              "atomic_mode=%u overlays=%d\n"
-              "timeout_ms=%d\n"
-              "action=exit(77) -> automatic --volkey fallback\n",
-              wd->stage, ag_drm_card_path, (unsigned) ag_drm.inherited_fd,
-              ag_drm.conn_id, ag_drm.crtc_id, ag_drm.prim_plane.plane_id,
-              ag_drm.width, ag_drm.height, ag_drm.mode.vrefresh, ag_drm.pixel_format,
-              (unsigned) wd->atomic_mode, ag_drm.extra_plane_count, wd->timeout_ms);
-      fclose(fp);
+    char buf[512];
+    int n = snprintf(buf, sizeof(buf),
+                     "AROMA-Next DRM/KMS Watchdog Triggered\n"
+                     "stage=%s\n"
+                     "card=%s\n"
+                     "inherited_fd=%u\n"
+                     "conn_id=%u crtc_id=%u plane_id=%u\n"
+                     "mode=%ux%u@%uHz fmt=0x%08x\n"
+                     "atomic_mode=%u overlays=%d\n"
+                     "timeout_ms=%d\n"
+                     "action=exit(77) -> automatic --volkey fallback\n",
+                     wd->stage, ag_drm_card_path, (unsigned) ag_drm.inherited_fd,
+                     ag_drm.conn_id, ag_drm.crtc_id, ag_drm.prim_plane.plane_id,
+                     ag_drm.width, ag_drm.height, ag_drm.mode.vrefresh, ag_drm.pixel_format,
+                     (unsigned) wd->atomic_mode, ag_drm.extra_plane_count, wd->timeout_ms);
+    if (n > 0) {
+      size_t len = ((size_t) n >= sizeof(buf)) ? (sizeof(buf) - 1) : (size_t) n;
+      int log_fd = open("/tmp/ani-drm.log", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+      if (log_fd >= 0) {
+        ag_drm_wd_write(log_fd, buf, len);
+        close(log_fd);
+      }
     }
-    fprintf(stdout,
-            "aroma/e: DRM/KMS watchdog timeout (%dms) during %s on %s (conn=%u crtc=%u plane=%u %ux%u) -> exiting 77 for --volkey fallback\n",
-            wd->timeout_ms, wd->stage, ag_drm_card_path,
-            ag_drm.conn_id, ag_drm.crtc_id, ag_drm.prim_plane.plane_id,
-            ag_drm.width, ag_drm.height);
-    fflush(stdout);
-    fflush(stderr);
+    n = snprintf(buf, sizeof(buf),
+                 "aroma/e: DRM/KMS watchdog timeout (%dms) during %s on %s (conn=%u crtc=%u plane=%u %ux%u) -> exiting 77 for --volkey fallback\n",
+                 wd->timeout_ms, wd->stage, ag_drm_card_path,
+                 ag_drm.conn_id, ag_drm.crtc_id, ag_drm.prim_plane.plane_id,
+                 ag_drm.width, ag_drm.height);
+    if (n > 0) {
+      size_t len = ((size_t) n >= sizeof(buf)) ? (sizeof(buf) - 1) : (size_t) n;
+      ag_drm_wd_write(STDOUT_FILENO, buf, len);
+    }
     ag_drm_drop_and_close_fd();
-    ag_drm_restore_owner_master(0);
+    ag_drm_restore_owner_master(1);
+    a_emergency_resume_ancestors();
     _exit(77);
   }
   return NULL;
@@ -970,14 +995,41 @@ static unsigned char ag_drm_is_erestart(long r0) {
   return (r0 == -512L || r0 == -513L || r0 == -514L || r0 == -516L);
 }
 
+static int ag_drm_waitpid_timeout(pid_t tid, int * out_st, int max_ms) {
+  int elapsed_us = 0;
+  int limit_us   = max_ms * 1000;
+  while (1) {
+    int st = 0;
+    pid_t w = waitpid(tid, &st, __WALL | WNOHANG);
+    if (w == tid) {
+      if (out_st) {
+        *out_st = st;
+      }
+      return 0;
+    }
+    if (w < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      return -1;
+    }
+    if (elapsed_us >= limit_us) {
+      errno = ETIMEDOUT;
+      return -1;
+    }
+    struct timespec ts;
+    ts.tv_sec  = 0;
+    ts.tv_nsec = 100000L;
+    nanosleep(&ts, NULL);
+    elapsed_us += 100;
+  }
+}
+
 static int ag_drm_wait_syscall_stop(pid_t tid) {
   int st = 0;
   int guard = 0;
   while (guard++ < 64) {
-    if (waitpid(tid, &st, __WALL) < 0) {
-      if (errno == EINTR) {
-        continue;
-      }
+    if (ag_drm_waitpid_timeout(tid, &st, 150) != 0) {
       return -1;
     }
     if (WIFSTOPPED(st) && WSTOPSIG(st) == (SIGTRAP | 0x80)) {
@@ -1075,11 +1127,12 @@ static int ag_drm_ptrace_attach(pid_t tid, int detach_sig) {
     return -1;
   }
   int st = 0;
-  while (waitpid(tid, &st, __WALL) < 0) {
-    if (errno != EINTR) {
-      ptrace(PTRACE_DETACH, tid, NULL, (void *)(uintptr_t) detach_sig);
-      return -1;
-    }
+  if (ag_drm_waitpid_timeout(tid, &st, 150) != 0) {
+    ptrace(PTRACE_DETACH, tid, NULL, (void *)(uintptr_t) detach_sig);
+    return -1;
+  }
+  if (!WIFSTOPPED(st)) {
+    return -1;
   }
   ptrace(PTRACE_SETOPTIONS, tid, NULL, (void *)(uintptr_t) PTRACE_O_TRACESYSGOOD);
   return 0;
@@ -1482,7 +1535,9 @@ static unsigned char ag_drm_try_steal_from_pid(int our_fd, pid_t pid, const char
       we_paused = 1;
     }
   }
-  ag_drm_wait_pid_stopped(pid, 50);
+  if (we_paused || a_is_paused_pid((int) pid)) {
+    ag_drm_wait_pid_stopped(pid, 50);
+  }
 
   int i;
   for (i = 0; i < n_cands; i++) {
@@ -1659,28 +1714,42 @@ static void ag_drm_restore_owner_master(unsigned char signal_safe) {
 }
 
 static void ag_drm_restore_scanout(unsigned char log_errors) {
+  unsigned char restored = 0;
+
   if (ag_drm.use_atomic && ag_drm.prim_plane.saved_fb_id != 0) {
     uint32_t saved_fb = (uint32_t) ag_drm.prim_plane.saved_fb_id;
     unsigned char s_geom  = (ag_drm.atomic_mode <= 2) ? 1 : 0;
     unsigned char s_crtc  = (ag_drm.atomic_mode == 0) ? 1 : 0;
     unsigned char s_extra = (ag_drm.atomic_mode <= 1) ? 1 : 0;
     uint32_t      s_flags = (ag_drm.atomic_mode == 0) ? DRM_MODE_ATOMIC_ALLOW_MODESET : 0;
-    if (ag_drm_atomic_commit_internal(saved_fb, s_geom, s_crtc, s_extra, 1, s_flags) != 0) {
+    if (ag_drm_atomic_commit_internal(saved_fb, s_geom, s_crtc, s_extra, 1, s_flags) == 0) {
+      restored = 1;
+    }
+    else {
       if (log_errors) {
         fprintf(stdout, "aroma/w: DRM restore atomic commit (amode=%u) failed (errno=%d: %s)\n",
                 ag_drm.atomic_mode, errno, strerror(errno));
       }
-      if (ag_drm_atomic_commit_internal(saved_fb, 1, 0, 1, 1, 0) != 0 &&
-          ag_drm_atomic_commit_internal(saved_fb, 1, 1, 1, 1, DRM_MODE_ATOMIC_ALLOW_MODESET) != 0 &&
-          ag_drm_atomic_commit_internal(saved_fb, 0, 0, 0, 1, 0) != 0) {
-        if (log_errors) {
-          fprintf(stdout, "aroma/w: DRM restore atomic commit failed (errno=%d: %s)\n",
-                  errno, strerror(errno));
-        }
+      if (ag_drm_atomic_commit_internal(saved_fb, 1, 0, 1, 1, 0) == 0 ||
+          ag_drm_atomic_commit_internal(saved_fb, 1, 1, 1, 1, DRM_MODE_ATOMIC_ALLOW_MODESET) == 0 ||
+          ag_drm_atomic_commit_internal(saved_fb, 1, 0, 0, 1, 0) == 0 ||
+          ag_drm_atomic_commit_internal(saved_fb, 1, 1, 0, 1, DRM_MODE_ATOMIC_ALLOW_MODESET) == 0 ||
+          ag_drm_atomic_commit_internal(saved_fb, 0, 0, 0, 1, 0) == 0 ||
+          ag_drm_atomic_commit_internal(saved_fb, 0, 0, 0, 1, DRM_MODE_ATOMIC_ALLOW_MODESET) == 0) {
+        restored = 1;
+      }
+      else if (log_errors) {
+        fprintf(stdout, "aroma/w: DRM restore atomic commit failed (errno=%d: %s)\n",
+                errno, strerror(errno));
       }
     }
   }
-  else if (ag_drm.has_saved_crtc && ag_drm.is_master && ag_drm.saved_crtc.fb_id != 0) {
+
+  if (!restored && ag_drm.has_saved_crtc && ag_drm.is_master && ag_drm.saved_crtc.fb_id != 0) {
+    if (!ag_drm.saved_crtc.mode_valid && ag_drm.mode.hdisplay > 0 && ag_drm.mode.vdisplay > 0) {
+      ag_drm.saved_crtc.mode       = ag_drm.mode;
+      ag_drm.saved_crtc.mode_valid = 1;
+    }
     ag_drm.saved_crtc.set_connectors_ptr = (uint64_t)(uintptr_t) &ag_drm.conn_id;
     ag_drm.saved_crtc.count_connectors   = 1;
     ag_drm_ioctl(ag_drm.fd, DRM_IOCTL_MODE_SETCRTC, &ag_drm.saved_crtc);

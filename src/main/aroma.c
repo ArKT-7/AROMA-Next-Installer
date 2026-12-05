@@ -34,7 +34,7 @@ extern int ag_mirror_keep_parent(void);
 static  FILE  * acmd_pipe;
 static  int     parent_pid = 0;
 static  int     paused_pids[8];
-static  int     paused_count = 0;
+static  volatile sig_atomic_t paused_count = 0;
 static  char    currArgv[2][256];
 static  byte    reboot_opt = 0;
 static  char    reboot_type[32] = {0};
@@ -160,9 +160,19 @@ static void a_pause_ancestors(void) {
   }
 }
 
+void a_emergency_resume_ancestors(void) {
+  int i;
+  for (i = (int) paused_count - 1; i >= 0; i--) {
+    if (paused_pids[i] > 1) {
+      kill(paused_pids[i], SIGCONT);
+    }
+  }
+  paused_count = 0;
+}
+
 static void a_resume_ancestors(void) {
   int i;
-  for (i = paused_count - 1; i >= 0; i--) {
+  for (i = (int) paused_count - 1; i >= 0; i--) {
     LOGS("Unmute Ancestor PID %d\n", paused_pids[i]);
     kill(paused_pids[i], 18);
   }
@@ -171,7 +181,7 @@ static void a_resume_ancestors(void) {
 
 unsigned char a_is_paused_pid(int pid) {
   int i;
-  for (i = 0; i < paused_count; i++) {
+  for (i = 0; i < (int) paused_count; i++) {
     if (paused_pids[i] == pid) {
       return 1;
     }
@@ -183,13 +193,7 @@ unsigned char a_is_paused_pid(int pid) {
 static void a_crash_signal_handler(int sig) {
   ag_android_emergency_close();
   ag_drm_emergency_close();
-  int i;
-  for (i = paused_count - 1; i >= 0; i--) {
-    if (paused_pids[i] > 1) {
-      kill(paused_pids[i], SIGCONT);
-    }
-  }
-  paused_count = 0;
+  a_emergency_resume_ancestors();
   _exit(128 + sig);
 }
 
