@@ -500,6 +500,7 @@ char   *  aui_readfromfs(char * name);
 char   *  aui_readfromzip(char * name);
 char   *  getArgv(int id);
 void a_reboot(byte rtype, char * type);
+byte a_reboot_pending(void);
 
 //
 // AROMA Languages Functions

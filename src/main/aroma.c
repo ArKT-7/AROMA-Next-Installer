@@ -224,20 +224,21 @@ void a_check_reboot() {
     }
 
     sync();
-    if (ag_android_is_booted_env()) {
-      /* Clean Android reboot via init sys.powerctl so /data & /sdcard unmount cleanly */
-      char cmd[128];
-      if (strcmp(reboot_type, "") == 0) {
-        snprintf(cmd, sizeof(cmd), "/system/bin/setprop sys.powerctl reboot");
-      }
-      else {
-        snprintf(cmd, sizeof(cmd), "/system/bin/setprop sys.powerctl reboot,%s", reboot_type);
-      }
-      (void) system(cmd);
-      usleep(2000000);
+    if (acmd_pipe) {
+      fflush(acmd_pipe);
+    }
+
+    /* Try init sys.powerctl first so Android OS and recovery init unmount cleanly */
+    if (reboot_type[0] != '\0') {
+      char cmd[96];
+      snprintf(cmd, sizeof(cmd), "setprop sys.powerctl reboot,%s", reboot_type);
+      if (system(cmd) == 0) usleep(1500000);
+      snprintf(cmd, sizeof(cmd), "reboot %s", reboot_type);
+      if (system(cmd) == 0) usleep(500000);
     }
     else {
-      usleep(2000000);
+      if (system("setprop sys.powerctl reboot") == 0) usleep(1500000);
+      if (system("reboot") == 0) usleep(500000);
     }
 
     if (strcmp(reboot_type, "") == 0) {
@@ -248,6 +249,10 @@ void a_check_reboot() {
       syscall(__NR_reboot, 0xfee1dead, 672274793, 0xA1B2C3D4, reboot_type);
     }
   }
+}
+
+byte a_reboot_pending(void) {
+  return reboot_opt != 0;
 }
 
 //*
@@ -328,8 +333,10 @@ void a_release_all() {
   LOGS("Input Released\n");
   az_close();       //-- Release Zip Handler
   LOGS("Archive Released\n");
-  ag_close();       //-- Release Graph Engine
-  LOGS("Graph Released\n");
+  if (reboot_opt == 0 || ag_backend() == 3) {
+    ag_close();     //-- Release Graph Engine
+    LOGS("Graph Released\n");
+  }
 }
 
 
@@ -460,6 +467,8 @@ run_volkey_fallback:
     else {
       unlink(AROMA_TMP_S);
       remove_directory(AROMA_TMP);
+    }
+    if (reboot_opt != 0) {
       a_check_reboot();
     }
     if (acmd_pipe && acmd_pipe != stdout) {
@@ -519,16 +528,15 @@ run_volkey_fallback:
     LOGE("Cannot Open Archive\n");
   }
   
-  //-- Unmute Recovery & Parent
-  a_resume_ancestors();
-  
+  if (reboot_opt == 0) {
+    //-- Unmute Recovery & Parent
+    a_resume_ancestors();
+  }
+
   /* Keep AROMA_TMP intact in --config-only mode (BOOTMODE=1 customize.sh reads *.prop) */
   if (a_config_only_mode()) {
     if (ani_log_last_path()[0] == '\0') {
       ani_log_auto_save(retval, 1);
-    }
-    if (reboot_opt != 0) {
-      a_check_reboot();
     }
   }
   else {
@@ -536,9 +544,18 @@ run_volkey_fallback:
     LOGS("Cleanup Temporary\n");
     unlink(AROMA_TMP_S);
     remove_directory(AROMA_TMP);
+  }
+
+  if (reboot_opt != 0) {
     //-- Check Reboot Request
     LOGS("Check For Reboot\n");
     a_check_reboot();
+    /* Reached only if reboot failed or was blocked */
+    if (ag_backend() != 0) {
+      ag_close();
+      LOGS("Graph Released\n");
+    }
+    a_resume_ancestors();
   }
   //-- Cleanup PIPE
   LOGS("Closing Recovery Pipe\n");

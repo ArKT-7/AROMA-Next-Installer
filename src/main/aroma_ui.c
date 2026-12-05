@@ -5861,7 +5861,7 @@ byte aui_start() {
     byte res = 0;
     
     if (state.errmsg == NULL) {
-      if (!a_volkey_install_stopped()) {
+      if (!a_volkey_install_stopped() && !a_reboot_pending()) {
         if (a_volkey_mode()) {
           avk_print_lines("AROMA Installer Terminated...");
         }
