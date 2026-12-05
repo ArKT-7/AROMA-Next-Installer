@@ -316,6 +316,31 @@ byte ag_backend() {
   return ag_display_backend;
 }
 
+static int ag_calc_dp(int w, int h) {
+  const char * env_dp = getenv("AROMA_DP");
+  if (env_dp && env_dp[0]) {
+    int v = atoi(env_dp);
+    if (v >= 1 && v <= 16) {
+      return v;
+    }
+  }
+  int short_side = min(w, h);
+  int long_side  = max(w, h);
+  int dp;
+  /* Tablets / unfolded foldables (short >= 1100px and non-tall aspect <= 1.74:1)
+   * have lower physical ppi than phones, scale for ~240-270dp across short side. */
+  if (short_side >= 1100 && long_side > 0 && ((long long) long_side * 100LL) <= ((long long) short_side * 174LL)) {
+    dp = (int) floor((double) short_side / 240.0);
+  }
+  else {
+    dp = (int) floor((double) short_side / 160.0);
+  }
+  if (dp < 1) {
+    dp = 1;
+  }
+  return dp;
+}
+
 static byte ag_init_fbdev() {
   const char * fb_paths[2] = { AROMA_FRAMEBUFFER, AROMA_FRAMEBUFFER_ALT };
   int i;
@@ -339,10 +364,7 @@ static byte ag_init_fbdev() {
 
   ag_canvas(&ag_c, ag_fbv.xres, ag_fbv.yres);
   ag_prev16 = (word *) calloc((size_t) ag_fbv.xres * (size_t) ag_fbv.yres, sizeof(word));
-  ag_dp = (int) floor(min(ag_fbv.xres, ag_fbv.yres) / 160.0);
-  if (ag_dp < 1) {
-    ag_dp = 1;
-  }
+  ag_dp = ag_calc_dp((int) ag_fbv.xres, (int) ag_fbv.yres);
   agclp   = (ag_fbv.bits_per_pixel >> 3);
   if (agclp == 0) {
     agclp = 4;
@@ -473,10 +495,7 @@ static byte ag_init_drm() {
 
   ag_canvas(&ag_c, w, h);
   ag_prev16 = (word *) calloc((size_t) w * (size_t) h, sizeof(word));
-  ag_dp = (int) floor(min(w, h) / 160.0);
-  if (ag_dp < 1) {
-    ag_dp = 1;
-  }
+  ag_dp = ag_calc_dp(w, h);
   ag_blank(NULL);
   ag_display_backend = 2;
   return 1;
@@ -514,10 +533,7 @@ static byte ag_init_android() {
 
   ag_canvas(&ag_c, w, h);
   ag_prev16 = (word *) calloc((size_t) w * (size_t) h, sizeof(word));
-  ag_dp = (int) floor(min(w, h) / 160.0);
-  if (ag_dp < 1) {
-    ag_dp = 1;
-  }
+  ag_dp = ag_calc_dp(w, h);
   ag_blank(NULL);
   ag_display_backend = 3;
   return 1;
