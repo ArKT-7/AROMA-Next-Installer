@@ -11,7 +11,7 @@ OUTFD="$2"
 ZIPFILE="$3"
 
 ui_print() {
-  if [ -n "$OUTFD" ] && [ -e "/proc/self/fd/$OUTFD" ]; then
+  if [ -n "$OUTFD" ] && [ "$OUTFD" != "1" ] && [ -e "/proc/self/fd/$OUTFD" ]; then
     printf 'ui_print %s\nui_print\n' "$1" > "/proc/self/fd/$OUTFD" 2>/dev/null && return 0
   fi
   echo "$1"
@@ -79,15 +79,19 @@ run_fallback_installer() {
     if [ "$FB_RC" -ne 0 ]; then
       ui_print "! Legacy update-binary-installer exited with status $FB_RC."
     fi
+    rm -rf "$TMPDIR" 2>/dev/null || true
     exit "$FB_RC"
   fi
   if [ -f /data/adb/magisk/util_functions.sh ]; then
     export OUTFD ZIPFILE BOOTMODE
     . /data/adb/magisk/util_functions.sh
     install_module
-    exit $?
+    RC=$?
+    rm -rf "$TMPDIR" 2>/dev/null || true
+    exit "$RC"
   fi
   ui_print "! No fallback installer found in archive."
+  rm -rf "$TMPDIR" 2>/dev/null || true
   exit 1
 }
 
@@ -108,7 +112,9 @@ if [ "$BOOTMODE" = "true" ]; then
   if [ -n "$BIN_PATH" ] && [ -x "$BIN_PATH" ]; then
     ui_print "- Launching AROMA-Next Android Touch GUI (SurfaceControl + AudioTrack)..."
     "$BIN_PATH" --android-gui "$1" "$2" "$3"
-    exit $?
+    RC=$?
+    rm -rf "$TMPDIR" 2>/dev/null || true
+    exit "$RC"
   fi
   run_fallback_installer "$1" "$2" "$3"
 fi
@@ -141,7 +147,7 @@ if [ -n "$HANDOVER_PRESET" ] && [ -f "$HANDOVER_PRESET" ]; then
   ui_print "- Replaying your Android Touch GUI selections automatically..."
   "$BIN_PATH" --preset "$HANDOVER_PRESET" "$1" "$2" "$3"
   RC=$?
-  rm -f /sdcard/ANI/.handover.zip /data/media/0/ANI/.handover.zip 2>/dev/null || true
+  rm -rf "$TMPDIR" /sdcard/ANI/.handover.zip /data/media/0/ANI/.handover.zip 2>/dev/null || true
   exit "$RC"
 fi
 
@@ -152,7 +158,8 @@ if [ "$RC" -eq 77 ]; then
   ui_print "! AROMA-Next: Display locked by recovery (DRM master / no fbdev)."
   ui_print "- Switching to native AROMA-Next Volume Key Selector..."
   "$BIN_PATH" --volkey "$1" "$2" "$3"
-  exit $?
+  RC=$?
 fi
 
+rm -rf "$TMPDIR" 2>/dev/null || true
 exit "$RC"

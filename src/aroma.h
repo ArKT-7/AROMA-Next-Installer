@@ -817,6 +817,7 @@ int aroma_start_install(
 // AROMA Automatic Installation Logging (BOOTMODE=0 & BOOTMODE=1)
 //
 void         ani_log_sanitize_project(const char * raw, char * out, size_t out_sz);
+byte         ani_dir_is_mounted(const char * dir);
 void         ani_log_project_name(char * out, size_t out_sz);
 void         ani_log_append_session(const char * tag, const char * text);
 void         ani_log_append_volkey(const char * line);

@@ -41,8 +41,7 @@ static const char * const CONF_CANDIDATES[] = {
 };
 
 static byte dir_is_writable(const char * dir) {
-  struct stat st;
-  if (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) return 0;
+  if (!ani_dir_is_mounted(dir)) return 0;
   return (access(dir, W_OK) == 0) ? 1 : 0;
 }
 
