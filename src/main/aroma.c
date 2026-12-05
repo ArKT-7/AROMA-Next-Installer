@@ -169,9 +169,20 @@ static void a_resume_ancestors(void) {
   paused_count = 0;
 }
 
+unsigned char a_is_paused_pid(int pid) {
+  int i;
+  for (i = 0; i < paused_count; i++) {
+    if (paused_pids[i] == pid) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
 /* Async-signal-safe crash guard: tear down Android overlay & SIGCONT paused recovery ancestors */
 static void a_crash_signal_handler(int sig) {
   ag_android_emergency_close();
+  ag_drm_emergency_close();
   int i;
   for (i = paused_count - 1; i >= 0; i--) {
     if (paused_pids[i] > 1) {
@@ -194,6 +205,9 @@ static void a_install_crash_guards(void) {
   sigaction(SIGFPE,  &sa, NULL);
   sigaction(SIGILL,  &sa, NULL);
   sigaction(SIGTERM, &sa, NULL);
+  sigaction(SIGINT,  &sa, NULL);
+  sigaction(SIGHUP,  &sa, NULL);
+  sigaction(SIGQUIT, &sa, NULL);
   signal(SIGPIPE, SIG_IGN);
 }
 

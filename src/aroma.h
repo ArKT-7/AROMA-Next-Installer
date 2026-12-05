@@ -1085,6 +1085,7 @@ unsigned char ag_android_play_pcm(const short * pcm, unsigned int frames,
                                   unsigned int rate, unsigned int channels);
 void ag_android_keep_awake(void);
 void ag_android_emergency_close(void);
+void ag_drm_emergency_close(void);
 void ag_android_close(void);
 
 //**********[ AROMA LOGGING ]**********//
