@@ -1807,8 +1807,6 @@ Value * AROMA_CALIBTOOL(const char * name, State * state, int argc, Expr * argv[
   return StringValue(strdup(""));
 }
 
-}
-
 //*
 //* alert
 //*
