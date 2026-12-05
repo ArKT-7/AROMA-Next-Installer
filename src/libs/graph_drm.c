@@ -53,6 +53,7 @@
 #endif
 
 #define AROMA_DRM_MAX_EXTRA_PLANES 16
+#define AROMA_DRM_MAX_TILE_PLANES  8
 
 typedef struct {
   uint32_t plane_id;
@@ -106,6 +107,8 @@ typedef struct {
   uint32_t                crtc_prop_active;
   uint32_t                crtc_prop_mode_id;
   AROMA_DRM_PLANE_SAVED   prim_plane;
+  AROMA_DRM_PLANE_SAVED   tile_planes[AROMA_DRM_MAX_TILE_PLANES];
+  int                     tile_plane_count;
   AROMA_DRM_PLANE_SAVED   extra_planes[AROMA_DRM_MAX_EXTRA_PLANES];
   int                     extra_plane_count;
   unsigned char           r_shift;
@@ -335,9 +338,9 @@ static int ag_drm_atomic_commit_internal(uint32_t fb_id,
                                          unsigned char include_extra,
                                          unsigned char restore_saved,
                                          uint32_t flags) {
-  enum { MAX_PROPS = 256 };
-  uint32_t objs[4 + AROMA_DRM_MAX_EXTRA_PLANES];
-  uint32_t cnts[4 + AROMA_DRM_MAX_EXTRA_PLANES];
+  enum { MAX_PROPS = 512 };
+  uint32_t objs[4 + AROMA_DRM_MAX_EXTRA_PLANES + AROMA_DRM_MAX_TILE_PLANES];
+  uint32_t cnts[4 + AROMA_DRM_MAX_EXTRA_PLANES + AROMA_DRM_MAX_TILE_PLANES];
   uint32_t prop_ids[MAX_PROPS];
   uint64_t prop_vals[MAX_PROPS];
   int n_objs  = 0;
@@ -392,7 +395,7 @@ static int ag_drm_atomic_commit_internal(uint32_t fb_id,
   {
     int sp = n_props;
     objs[n_objs] = ag_drm.prim_plane.plane_id;
-    if (restore_saved &&
+    if ((ag_drm.tile_plane_count > 0 || restore_saved) &&
         ag_drm.prim_plane.saved_crtc_w != 0 &&
         ag_drm.prim_plane.saved_crtc_h != 0) {
       ag_drm_push_saved_plane(prop_ids, prop_vals, &n_props, MAX_PROPS,
@@ -414,6 +417,24 @@ static int ag_drm_atomic_commit_internal(uint32_t fb_id,
     }
     cnts[n_objs] = (uint32_t)(n_props - sp);
     n_objs++;
+  }
+
+  /* Sibling primary tile planes (e.g. Qualcomm SDE dual-pipe / split-display) */
+  {
+    int t;
+    for (t = 0; t < ag_drm.tile_plane_count; t++) {
+      const AROMA_DRM_PLANE_SAVED * tp = &ag_drm.tile_planes[t];
+      if (tp->plane_id == 0 || tp->prop_fb_id == 0) {
+        continue;
+      }
+      int sp = n_props;
+      uint64_t use_fb = restore_saved ? tp->saved_fb_id : (uint64_t) fb_id;
+      objs[n_objs] = tp->plane_id;
+      ag_drm_push_saved_plane(prop_ids, prop_vals, &n_props, MAX_PROPS,
+                              tp, use_fb, ag_drm.crtc_id, set_plane_geom);
+      cnts[n_objs] = (uint32_t)(n_props - sp);
+      n_objs++;
+    }
   }
 
   struct drm_mode_atomic atom;
@@ -538,6 +559,8 @@ static unsigned char ag_drm_setup_atomic(uint32_t * io_fb_id) {
   uint32_t active_any_id  = 0, active_any_fb  = 0;
   uint32_t poss_prim_id   = 0, poss_prim_fb   = 0;
   memset(&ag_drm.prim_plane, 0, sizeof(ag_drm.prim_plane));
+  memset(ag_drm.tile_planes, 0, sizeof(ag_drm.tile_planes));
+  ag_drm.tile_plane_count  = 0;
   ag_drm.extra_plane_count = 0;
 
   /* Pass 1: find the plane already driving this CRTC so Qualcomm/SDE and
@@ -591,7 +614,13 @@ static unsigned char ag_drm_setup_atomic(uint32_t * io_fb_id) {
     }
   }
 
-  /* Pass 2: record any remaining active planes on this CRTC as overlays */
+  /* Pass 2: separate sibling primary tile planes (dual/quad pipe split-display)
+   * from independent overlay planes that should be hidden while AROMA runs.
+   */
+  unsigned char prim_is_tiled = (ag_drm.prim_plane.saved_crtc_w > 0 &&
+                                 ag_drm.prim_plane.saved_crtc_h > 0 &&
+                                 (ag_drm.prim_plane.saved_crtc_w < ag_drm.width ||
+                                  ag_drm.prim_plane.saved_crtc_h < ag_drm.height));
   for (i = 0; i < pres.count_planes; i++) {
     if (plane_ids[i] == ag_drm.prim_plane.plane_id) {
       continue;
@@ -602,15 +631,28 @@ static unsigned char ag_drm_setup_atomic(uint32_t * io_fb_id) {
     if (ag_drm_ioctl(fd, DRM_IOCTL_MODE_GETPLANE, &p) != 0) {
       continue;
     }
-    if (p.crtc_id == ag_drm.crtc_id && p.fb_id != 0 &&
-        ag_drm.extra_plane_count < AROMA_DRM_MAX_EXTRA_PLANES) {
-      AROMA_DRM_PLANE_SAVED * ep = &ag_drm.extra_planes[ag_drm.extra_plane_count];
-      ag_drm_load_plane_props(fd, p.plane_id, ep);
-      if (ep->saved_fb_id == 0) {
-        ep->saved_fb_id = p.fb_id;
+    if (p.crtc_id == ag_drm.crtc_id && p.fb_id != 0) {
+      AROMA_DRM_PLANE_SAVED cand;
+      ag_drm_load_plane_props(fd, p.plane_id, &cand);
+      if (cand.saved_fb_id == 0) {
+        cand.saved_fb_id = p.fb_id;
       }
-      if (ep->prop_fb_id && ep->prop_crtc_id) {
-        ag_drm.extra_plane_count++;
+      if (!cand.prop_fb_id || !cand.prop_crtc_id) {
+        continue;
+      }
+      uint64_t ptype = 0;
+      ag_drm_find_prop(fd, p.plane_id, DRM_MODE_OBJECT_PLANE, "type", &ptype);
+      unsigned char same_fb = (ag_drm.prim_plane.saved_fb_id != 0 &&
+                               cand.saved_fb_id == ag_drm.prim_plane.saved_fb_id);
+      unsigned char is_subrect = (cand.saved_crtc_w > 0 && cand.saved_crtc_h > 0 &&
+                                  (cand.saved_crtc_w < ag_drm.width ||
+                                   cand.saved_crtc_h < ag_drm.height));
+      if (prim_is_tiled && (ptype == 1 || same_fb) && is_subrect &&
+          ag_drm.tile_plane_count < AROMA_DRM_MAX_TILE_PLANES) {
+        ag_drm.tile_planes[ag_drm.tile_plane_count++] = cand;
+      }
+      else if (ag_drm.extra_plane_count < AROMA_DRM_MAX_EXTRA_PLANES) {
+        ag_drm.extra_planes[ag_drm.extra_plane_count++] = cand;
       }
     }
   }
@@ -648,21 +690,31 @@ static unsigned char ag_drm_setup_atomic(uint32_t * io_fb_id) {
     ag_drm.mode_blob_id = b.blob_id;
   }
 
-  struct {
+  typedef struct {
     unsigned char set_geom;
     unsigned char inc_crtc;
     unsigned char inc_extra;
     uint32_t      flags;
-  } attempts[4] = {
-    { 1, 1, 1, DRM_MODE_ATOMIC_ALLOW_MODESET },
-    { 1, 0, 1, 0 },
-    { 1, 0, 0, 0 },
-    { 0, 0, 0, 0 },
-  };
+  } AROMA_DRM_ATTEMPT;
+  AROMA_DRM_ATTEMPT attempts[4];
+  if (ag_drm.inherited_fd && ag_drm.has_saved_crtc &&
+      ag_drm.saved_crtc.mode_valid && ag_drm.prim_plane.saved_fb_id != 0) {
+    /* Inherited active CRTC: prefer updating planes without forcing a modeset */
+    attempts[0] = (AROMA_DRM_ATTEMPT){ 1, 0, 1, 0 };
+    attempts[1] = (AROMA_DRM_ATTEMPT){ 1, 1, 1, DRM_MODE_ATOMIC_ALLOW_MODESET };
+    attempts[2] = (AROMA_DRM_ATTEMPT){ 1, 0, 0, 0 };
+    attempts[3] = (AROMA_DRM_ATTEMPT){ 0, 0, 0, 0 };
+  }
+  else {
+    attempts[0] = (AROMA_DRM_ATTEMPT){ 1, 1, 1, DRM_MODE_ATOMIC_ALLOW_MODESET };
+    attempts[1] = (AROMA_DRM_ATTEMPT){ 1, 0, 1, 0 };
+    attempts[2] = (AROMA_DRM_ATTEMPT){ 1, 0, 0, 0 };
+    attempts[3] = (AROMA_DRM_ATTEMPT){ 0, 0, 0, 0 };
+  }
   unsigned char a;
   unsigned char ok = 0;
   for (a = 0; a < 4; a++) {
-    if (a == 3 && ag_drm.prim_plane.saved_fb_id == 0) {
+    if (attempts[a].set_geom == 0 && ag_drm.prim_plane.saved_fb_id == 0) {
       continue;
     }
     AROMA_DRM_WATCHDOG wd;
@@ -672,7 +724,9 @@ static unsigned char ag_drm_setup_atomic(uint32_t * io_fb_id) {
     int saved_err = errno;
     ag_drm_watchdog_end(&wd);
     if (rc == 0) {
-      ag_drm.atomic_mode = a;
+      ag_drm.atomic_mode = (attempts[a].inc_crtc ? 0 :
+                            (attempts[a].inc_extra ? 1 :
+                             (attempts[a].set_geom ? 2 : 3)));
       ok = 1;
       break;
     }
@@ -681,20 +735,21 @@ static unsigned char ag_drm_setup_atomic(uint32_t * io_fb_id) {
             a, errno, strerror(errno));
   }
   if (!ok) {
-    fprintf(stdout, "aroma/w: DRM Atomic failed all attempts (plane=%u, saved_fb=%llu, overlays=%d), falling back to SETCRTC\n",
-            ag_drm.prim_plane.plane_id, (unsigned long long) ag_drm.prim_plane.saved_fb_id, ag_drm.extra_plane_count);
+    fprintf(stdout, "aroma/w: DRM Atomic failed all attempts (plane=%u, saved_fb=%llu, tiles=%d, overlays=%d), falling back to SETCRTC\n",
+            ag_drm.prim_plane.plane_id, (unsigned long long) ag_drm.prim_plane.saved_fb_id,
+            ag_drm.tile_plane_count, ag_drm.extra_plane_count);
     return 0;
   }
 
   ag_drm.use_atomic = 1;
-  fprintf(stdout, "aroma/s: DRM: Atomic KMS active (amode=%u, plane=%u, saved_fb=%llu, geom=%llu,%llu+%llux%llu, overlays=%d, doublebuf=%u)\n",
+  fprintf(stdout, "aroma/s: DRM: Atomic KMS active (amode=%u, plane=%u, saved_fb=%llu, geom=%llu,%llu+%llux%llu, tiles=%d, overlays=%d, doublebuf=%u)\n",
           ag_drm.atomic_mode, ag_drm.prim_plane.plane_id,
           (unsigned long long) ag_drm.prim_plane.saved_fb_id,
           (unsigned long long) ag_drm.prim_plane.saved_crtc_x,
           (unsigned long long) ag_drm.prim_plane.saved_crtc_y,
           (unsigned long long) ag_drm.prim_plane.saved_crtc_w,
           (unsigned long long) ag_drm.prim_plane.saved_crtc_h,
-          ag_drm.extra_plane_count, ag_drm.has_buf1);
+          ag_drm.tile_plane_count, ag_drm.extra_plane_count, ag_drm.has_buf1);
   return 1;
 }
 
