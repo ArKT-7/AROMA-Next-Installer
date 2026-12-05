@@ -99,6 +99,8 @@ include $(CLEAR_VARS)
   ## AROMA CONTROLS SOURCE FILES
   LOCAL_SRC_FILES += \
     src/controls/aroma_controls.c \
+    src/controls/aroma_dialogs.c \
+    src/controls/aroma_appearance_ui.c \
     src/controls/aroma_control_button.c \
     src/controls/aroma_control_check.c \
     src/controls/aroma_control_checkbox.c \
@@ -124,6 +126,14 @@ include $(CLEAR_VARS)
     src/libs/aroma_memory.c \
     src/libs/aroma_png.c \
     src/libs/aroma_zip.c
+  
+  ## AROMA UI & FILEMANAGER MODULES
+  LOCAL_SRC_FILES += \
+    src/ui/aui_theme.c \
+    src/ui/aui_props.c \
+    src/ui/aui_pages.c \
+    src/anf/anf_fs.c \
+    src/anf/anf_rescue.c
   
   ## AROMA INSTALLER SOURCE FILES
   LOCAL_SRC_FILES += \
