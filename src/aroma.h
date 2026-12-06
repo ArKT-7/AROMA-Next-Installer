@@ -610,6 +610,7 @@ byte aft_drawfont(CANVAS * _b, byte isbig, int fpos, int xpos, int ypos, color c
 // AROMA PNG Font Functions
 //
 byte      apng_loadfont(PNGFONTS * pngfont, const char * imgname);      // Load PNG Font From Zip Item
+void      apng_closefont(PNGFONTS * p);                                 // Release PNG Font Memory
 byte      apng_drawfont(CANVAS * _b, PNGFONTS * p, byte fpos,           // Draw PNG Font Into Canvas
                         int xpos, int ypos, color cl, byte underline, byte bold);
 byte      apng_draw_ex(CANVAS * _b, PNGCANVAS * p, int xpos,            // Draw PNG Font Into Canvas
@@ -717,6 +718,7 @@ color ag_dodither_rgb(int x, int y, byte sr, byte sg, byte sb);
 void ag_mark_dirty(CANVAS * c, int x, int y, int w, int h);
 void ag_mark_dirty_all(CANVAS * c);
 void ag_clear_dirty(CANVAS * c);
+byte ag_blur(CANVAS * d, CANVAS * s, int radius);
 
 //
 // AROMA Color Calculator Functions
@@ -724,6 +726,7 @@ void ag_clear_dirty(CANVAS * c);
 color     ag_subpixelget(CANVAS * _b, int x, int y, color cl, byte l); // Calculate Color Opacity with Canvas Pixel
 color     ag_calculatealpha(color dcl, color scl, byte l);            // Calculate 2 Colors with Opacity
 color     strtocolor(char * c);                                       // Convert String Hex Color #fff,#ffffff to color
+color     ag_getcolorset(int color_index);
 colorpair ag_calchighlight(color c1, color c2);
 colorpair ag_calcpushlight(color c1, color c2);
 color     ag_calpushad(color c_g);
@@ -784,6 +787,7 @@ int     ev_get(struct input_event * ev, unsigned dont_wait);
 int     ui_wait_key();
 int     ui_key_pressed(int key);
 void    ui_clear_key_queue();
+void    ui_clear_key_queue_ex();
 int     touchX();
 int     touchY();
 int     ontouch();

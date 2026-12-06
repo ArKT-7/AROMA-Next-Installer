@@ -162,7 +162,7 @@ include $(CLEAR_VARS)
   LOCAL_CFLAGS                  += -fdata-sections -ffunction-sections
   LOCAL_CFLAGS                  += -fPIC -DPIC
   LOCAL_CFLAGS                  += -D_AROMA_NODEBUG
-  LOCAL_CFLAGS                  += -Wno-deprecated-non-prototype -Wno-implicit-function-declaration -Wno-int-conversion -Wno-pointer-sign -Wno-incompatible-pointer-types
+  LOCAL_CFLAGS                  += -Wno-deprecated-non-prototype -Werror=implicit-function-declaration -Werror=int-conversion -Wno-pointer-sign -Wno-incompatible-pointer-types
 #  LOCAL_CFLAGS                  += -D_AROMA_VERBOSE_INFO
   
   ## SET VERSION
