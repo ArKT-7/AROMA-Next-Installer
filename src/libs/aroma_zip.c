@@ -21,6 +21,7 @@
  *
  */
 
+#include <fcntl.h>
 #include <pthread.h>
 #include <sys/stat.h>
 #include "../../libs/minzip/Zip.h"
