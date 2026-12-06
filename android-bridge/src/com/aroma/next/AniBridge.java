@@ -311,6 +311,19 @@ public final class AniBridge {
         });
     }
 
+    private static Canvas lockBestCanvas(Surface surface, boolean[] useHardware) {
+        if (useHardware[0]) {
+            try {
+                Canvas c = surface.lockHardwareCanvas();
+                if (c != null) return c;
+            } catch (Throwable t) {
+                useHardware[0] = false;
+                if (DEBUG) System.err.println("AniBridge lockHardwareCanvas fallback: " + t);
+            }
+        }
+        return surface.lockCanvas(null);
+    }
+
     public static void main(String[] args) {
         if (Build.VERSION.SDK_INT < 29) {
             System.out.println("ERR UNSUPPORTED_SDK");
@@ -373,13 +386,19 @@ public final class AniBridge {
 
             surface = new Surface(sc);
             bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            final boolean[] useHardwareCanvas = new boolean[]{true};
 
-            // Present initial solid black frame so SurfaceFlinger immediately owns top layer
-            Canvas initCanvas = surface.lockCanvas(null);
-            initCanvas.drawColor(0xFF000000);
-            surface.unlockCanvasAndPost(initCanvas);
+            // Present initial solid black frame via GPU HardwareCanvas (AFBC + proper acquireFence)
+            Canvas initCanvas = lockBestCanvas(surface, useHardwareCanvas);
+            if (initCanvas != null) {
+                initCanvas.drawColor(0xFF000000);
+                surface.unlockCanvasAndPost(initCanvas);
+            }
+            if (DEBUG) System.err.println("AniBridge canvas mode=" + (useHardwareCanvas[0] ? "HARDWARE" : "SOFTWARE"));
             acquireKeepScreenOnWakeLock();
-            pokeUserActivity();
+            if (!sWakeLockHeld) {
+                pokeUserActivity();
+            }
 
             // Daemon heartbeat: keeps Android screen awake past 15s/30s auto-timeout and
             // gracefully hides/restores SurfaceControl if external screen-off ever occurs
@@ -441,7 +460,7 @@ public final class AniBridge {
                         }
                         mbb.position(0);
                         bmp.copyPixelsFromBuffer(mbb);
-                        Canvas c = surface.lockCanvas(null);
+                        Canvas c = lockBestCanvas(surface, useHardwareCanvas);
                         if (c != null) {
                             c.drawBitmap(bmp, 0f, 0f, null);
                             surface.unlockCanvasAndPost(c);
@@ -466,7 +485,9 @@ public final class AniBridge {
                     readFully(in, pcm, byteLen);
                     playPcmAsync(pcm, rate, ch);
                 } else if (cmd == 'W') {
-                    pokeUserActivity();
+                    if (!sWakeLockHeld) {
+                        pokeUserActivity();
+                    }
                 } else if (cmd == 'B') {
                     int pct = in.read();
                     if (pct < 0) break;
