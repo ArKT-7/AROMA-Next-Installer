@@ -91,7 +91,7 @@ void afm_detect_storage_path(char * out, size_t out_sz) {
 
 /* Query /proc/mounts for longest-prefix mountpoint covering `path`.
  * Returns 1 if mounted RW, 0 if RO or unknown. */
-static byte afm_mount_info(const char * path, char * out_mp, size_t mp_sz,
+byte afm_mount_info(const char * path, char * out_mp, size_t mp_sz,
                            char * out_fs, size_t fs_sz) {
   if (out_mp && mp_sz > 0) snprintf(out_mp, mp_sz, "/");
   if (out_fs && fs_sz > 0) snprintf(out_fs, fs_sz, "unknown");
@@ -400,7 +400,7 @@ static void afm_draw_modal_chrome(CANVAS * bg, int winX, int winY, int winW, int
 }
 
 /* Modal picker menu returning 0-based selected index, or -1 if cancelled. */
-static int afm_action_sheet(AWINDOWP parent, const char * title,
+int afm_action_sheet(AWINDOWP parent, const char * title,
                             const char ** items, const char ** descs, int count) {
   if (count <= 0) return -1;
 
@@ -669,7 +669,7 @@ byte afm_input_dialog_ex(AWINDOWP parent, const char * title, const char * desc,
   return result;
 }
 
-static byte afm_input_dialog(AWINDOWP parent, const char * title,
+byte afm_input_dialog(AWINDOWP parent, const char * title,
                              const char * initial, char * out_buf, size_t out_sz) {
   return afm_input_dialog_ex(parent, title, NULL, initial, out_buf, out_sz, 511);
 }

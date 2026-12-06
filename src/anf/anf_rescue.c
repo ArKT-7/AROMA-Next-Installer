@@ -894,7 +894,7 @@ void afm_network_probe_tool(AWINDOWP parent) {
 }
 
 /* Item action sheet for a file or folder. Returns 1 if directory should reload. */
-static byte afm_handle_item_actions(AWINDOWP parent, const char * cur_dir,
+byte afm_handle_item_actions(AWINDOWP parent, const char * cur_dir,
                                     const AFM_ENTRY * e, char * nav_target, size_t nav_sz) {
   const char * items[10];
   const char * descs[10];

@@ -76,6 +76,9 @@ byte afm_path_exists(const char * p);
 byte afm_dir_exists(const char * p);
 void afm_detect_storage_path(char * out, size_t out_sz);
 byte afm_try_remount_rw(const char * path, char * msg, size_t msg_sz);
+byte afm_mount_info(const char * path, char * out_mp, size_t mp_sz, char * out_fs, size_t fs_sz);
+int  afm_action_sheet(AWINDOWP parent, const char * title, const char ** items, const char ** descs, int count);
+byte afm_input_dialog(AWINDOWP parent, const char * title, const char * initial, char * out_buf, size_t out_sz);
 byte afm_copy_file(const char * src, const char * dst);
 byte afm_copy_recursive(const char * src, const char * dst);
 byte afm_delete_recursive(const char * path);
@@ -98,5 +101,6 @@ void afm_export_diagnostics(AWINDOWP parent);
 void afm_log_viewer_menu(AWINDOWP parent);
 void afm_partition_backup_menu(AWINDOWP parent);
 void afm_network_probe_tool(AWINDOWP parent);
+byte afm_handle_item_actions(AWINDOWP parent, const char * cur_dir, const AFM_ENTRY * e, char * nav_target, size_t nav_sz);
 
 #endif
