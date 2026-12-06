@@ -189,8 +189,36 @@ unsigned char a_is_paused_pid(int pid) {
   return 0;
 }
 
-/* Async-signal-safe crash guard: tear down Android overlay & SIGCONT paused recovery ancestors */
-static void a_crash_signal_handler(int sig) {
+/* Async-signal-safe hex helper for crash diagnostics */
+static void a_write_hex64(int fd, unsigned long long v) {
+  char buf[18];
+  buf[0] = '0';
+  buf[1] = 'x';
+  int i;
+  for (i = 0; i < 16; i++) {
+    unsigned int d = (unsigned int)((v >> ((15 - i) * 4)) & 0xFU);
+    buf[2 + i] = (char)(d < 10 ? ('0' + d) : ('a' + (d - 10)));
+  }
+  (void) write(fd, buf, sizeof(buf));
+}
+
+/* Async-signal-safe crash guard: log fault address/PC, tear down Android overlay & SIGCONT paused recovery ancestors */
+static void a_crash_signal_handler(int sig, siginfo_t * si, void * uctx) {
+  if (sig == SIGSEGV || sig == SIGBUS || sig == SIGABRT || sig == SIGILL || sig == SIGFPE) {
+    int cfd = open("/dev/tmp/ani-crash.log", O_CREAT | O_WRONLY | O_TRUNC | O_CLOEXEC, 0644);
+    if (cfd < 0) {
+      cfd = open("/tmp/ani-crash.log", O_CREAT | O_WRONLY | O_TRUNC | O_CLOEXEC, 0644);
+    }
+    if (cfd >= 0) {
+      (void) write(cfd, "sig=", 4);
+      a_write_hex64(cfd, (unsigned long long)(unsigned int) sig);
+      (void) write(cfd, " addr=", 6);
+      a_write_hex64(cfd, si ? (unsigned long long)(uintptr_t) si->si_addr : 0ULL);
+      (void) write(cfd, "\n", 1);
+      close(cfd);
+    }
+  }
+  (void) uctx;
   ag_android_emergency_close();
   ag_drm_emergency_close();
   a_emergency_resume_ancestors();
@@ -200,9 +228,9 @@ static void a_crash_signal_handler(int sig) {
 static void a_install_crash_guards(void) {
   struct sigaction sa;
   memset(&sa, 0, sizeof(sa));
-  sa.sa_handler = a_crash_signal_handler;
+  sa.sa_sigaction = a_crash_signal_handler;
   sigemptyset(&sa.sa_mask);
-  sa.sa_flags = SA_RESETHAND;
+  sa.sa_flags = SA_RESETHAND | SA_SIGINFO;
   sigaction(SIGSEGV, &sa, NULL);
   sigaction(SIGBUS,  &sa, NULL);
   sigaction(SIGABRT, &sa, NULL);

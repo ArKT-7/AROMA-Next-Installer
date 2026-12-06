@@ -6,6 +6,7 @@ import android.graphics.PixelFormat;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
+import android.os.Binder;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.Looper;
@@ -50,7 +51,13 @@ public final class AniBridge {
     private static Object sPowerManager;
     private static Method sUserActivity4;
     private static Method sUserActivity3;
+    private static IBinder sWakeLockToken;
+    private static volatile boolean sWakeLockHeld = false;
+    private static volatile boolean sRunning = true;
     private static long sLastWakeMs = 0L;
+
+    /* PowerManager.SCREEN_BRIGHT_WAKE_LOCK (0x0a) | PowerManager.ON_AFTER_RELEASE (0x20000000) */
+    private static final int WAKE_LOCK_FLAGS = 0x2000000a;
 
     private static final AtomicInteger sActiveSounds = new AtomicInteger(0);
     private static final ExecutorService sAudioPool = Executors.newCachedThreadPool(r -> {
@@ -78,6 +85,52 @@ public final class AniBridge {
         } catch (Throwable ignored) {}
     }
 
+    private static void acquireKeepScreenOnWakeLock() {
+        if (sPowerManager == null || sWakeLockHeld) return;
+        sWakeLockToken = new Binder();
+        for (Method m : sPowerManager.getClass().getMethods()) {
+            if (!"acquireWakeLock".equals(m.getName())) continue;
+            Class<?>[] pt = m.getParameterTypes();
+            if (pt.length < 4) continue;
+            if (!IBinder.class.isAssignableFrom(pt[0]) || pt[1] != int.class
+                    || pt[2] != String.class || pt[3] != String.class) {
+                continue;
+            }
+            Object[] invokeArgs = new Object[pt.length];
+            invokeArgs[0] = sWakeLockToken;
+            invokeArgs[1] = WAKE_LOCK_FLAGS;
+            invokeArgs[2] = "AROMA-Next-Installer";
+            invokeArgs[3] = "android";
+            for (int i = 4; i < pt.length; i++) {
+                if (pt[i] == int.class) {
+                    invokeArgs[i] = Display.DEFAULT_DISPLAY;
+                } else if (pt[i] == boolean.class) {
+                    invokeArgs[i] = Boolean.FALSE;
+                } else {
+                    invokeArgs[i] = null;
+                }
+            }
+            try {
+                m.invoke(sPowerManager, invokeArgs);
+                sWakeLockHeld = true;
+                if (DEBUG) System.err.println("AniBridge wakeLock acquired via " + pt.length + "-arg overload");
+                return;
+            } catch (Throwable t) {
+                if (DEBUG) System.err.println("AniBridge wakeLock(" + pt.length + ") failed: " + t);
+            }
+        }
+    }
+
+    private static void releaseKeepScreenOnWakeLock() {
+        if (sPowerManager == null || !sWakeLockHeld || sWakeLockToken == null) return;
+        sWakeLockHeld = false;
+        try {
+            Method rel = sPowerManager.getClass().getMethod("releaseWakeLock", IBinder.class, int.class);
+            rel.invoke(sPowerManager, sWakeLockToken, 0);
+            if (DEBUG) System.err.println("AniBridge wakeLock released");
+        } catch (Throwable ignored) {}
+    }
+
     private static boolean isScreenInteractive() {
         if (sPowerManager == null) return true;
         try {
@@ -89,18 +142,21 @@ public final class AniBridge {
         return true;
     }
 
-    private static void pokeUserActivity() {
+    private static synchronized void pokeUserActivity() {
         if (sPowerManager == null) return;
+        if (!isScreenInteractive()) return;
         long now = SystemClock.uptimeMillis();
         if (now - sLastWakeMs < 2500L) return;
         sLastWakeMs = now;
         try {
             if (sUserActivity4 != null) {
-                sUserActivity4.invoke(sPowerManager, 0, now, 0, 0);
+                sUserActivity4.invoke(sPowerManager, Display.DEFAULT_DISPLAY, now, 0, 0);
             } else if (sUserActivity3 != null) {
                 sUserActivity3.invoke(sPowerManager, now, 0, 0);
             }
-        } catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            if (DEBUG) System.err.println("AniBridge userActivity failed: " + t);
+        }
     }
 
     private static int[] queryDisplayMetrics() {
@@ -280,7 +336,40 @@ public final class AniBridge {
             Canvas initCanvas = surface.lockCanvas(null);
             initCanvas.drawColor(0xFF000000);
             surface.unlockCanvasAndPost(initCanvas);
+            acquireKeepScreenOnWakeLock();
             pokeUserActivity();
+
+            // Daemon heartbeat: keeps Android screen awake past 15s/30s auto-timeout and
+            // gracefully hides/restores SurfaceControl if external screen-off ever occurs
+            final SurfaceControl scRef = sc;
+            final boolean[] overlayVisible = new boolean[]{true};
+            Thread wakeThread = new Thread(() -> {
+                while (sRunning) {
+                    try {
+                        Thread.sleep(6000L);
+                    } catch (InterruptedException ignored) {
+                        break;
+                    }
+                    if (!sRunning) break;
+                    boolean interactive = isScreenInteractive();
+                    if (interactive) {
+                        pokeUserActivity();
+                        if (!overlayVisible[0]) {
+                            try {
+                                new SurfaceControl.Transaction().setVisibility(scRef, true).apply();
+                                overlayVisible[0] = true;
+                            } catch (Throwable ignored) {}
+                        }
+                    } else if (overlayVisible[0]) {
+                        try {
+                            new SurfaceControl.Transaction().setVisibility(scRef, false).apply();
+                            overlayVisible[0] = false;
+                        } catch (Throwable ignored) {}
+                    }
+                }
+            }, "ani-keepawake");
+            wakeThread.setDaemon(true);
+            wakeThread.start();
 
             int tzOffMin = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60000;
             OutputStream out = System.out;
@@ -295,12 +384,25 @@ public final class AniBridge {
                     break;
                 }
                 if (cmd == 'F') {
-                    mbb.position(0);
-                    bmp.copyPixelsFromBuffer(mbb);
-                    Canvas c = surface.lockCanvas(null);
-                    if (c != null) {
-                        c.drawBitmap(bmp, 0f, 0f, null);
-                        surface.unlockCanvasAndPost(c);
+                    if (isScreenInteractive()) {
+                        if (!overlayVisible[0]) {
+                            try {
+                                new SurfaceControl.Transaction().setVisibility(scRef, true).apply();
+                                overlayVisible[0] = true;
+                            } catch (Throwable ignored) {}
+                        }
+                        mbb.position(0);
+                        bmp.copyPixelsFromBuffer(mbb);
+                        Canvas c = surface.lockCanvas(null);
+                        if (c != null) {
+                            c.drawBitmap(bmp, 0f, 0f, null);
+                            surface.unlockCanvasAndPost(c);
+                        }
+                    } else if (overlayVisible[0]) {
+                        try {
+                            new SurfaceControl.Transaction().setVisibility(scRef, false).apply();
+                            overlayVisible[0] = false;
+                        } catch (Throwable ignored) {}
                     }
                     out.write('K');
                     out.flush();
@@ -324,6 +426,8 @@ public final class AniBridge {
                 System.err.println("AniBridge error: " + t.getClass().getSimpleName() + ": " + t.getMessage());
             } catch (Throwable ignored) {}
         } finally {
+            sRunning = false;
+            releaseKeepScreenOnWakeLock();
             try { sAudioPool.shutdownNow(); } catch (Throwable ignored) {}
             if (surface != null) {
                 try { surface.release(); } catch (Throwable ignored) {}

@@ -964,7 +964,14 @@ long ag_lastbusy = 0;
 
 //-- Refresh Thread
 static void * ag_thread(void * cookie) {
+  int wake_ticks = 0;
   while (ag_isrun) {
+    if (ag_display_backend == 3) {
+      if (++wake_ticks >= 40) { /* ~5s periodic keep-awake even when idle or installing */
+        wake_ticks = 0;
+        ag_android_keep_awake();
+      }
+    }
     if (ag_isbusy != 2) {
       if (!ag_refreshlock && (ag_isbusy != 0 || ag_caret[2] > 0)) {
         ag_caret[3] = (ag_caret[3]) ? 0 : 1;
@@ -1929,7 +1936,7 @@ byte ag_draw_ex(CANVAS * dc, CANVAS * sc, int dx, int dy, int sx, int sy, int sw
   
   if (dx < 0) {
     int ndx = abs(dx);
-    sr_x += abs(ndx);
+    sr_x += ndx;
     sr_w -= ndx;
     ds_x = 0;
   }
@@ -1941,12 +1948,16 @@ byte ag_draw_ex(CANVAS * dc, CANVAS * sc, int dx, int dy, int sx, int sy, int sw
     ds_y = 0;
   }
   
-  if (sr_w + dx > dc->w) {
-    sr_w -= (sr_w + dx) - dc->w;
+  if (sr_w + ds_x > dc->w) {
+    sr_w = dc->w - ds_x;
   }
   
-  if (sr_h + dy > dc->h) {
-    sr_h -= (sr_h + dy) - dc->h;
+  if (sr_h + ds_y > dc->h) {
+    sr_h = dc->h - ds_y;
+  }
+
+  if (sr_w <= 0 || sr_h <= 0 || sr_x >= sc->w || sr_y >= sc->h) {
+    return 0;
   }
   
   int y;

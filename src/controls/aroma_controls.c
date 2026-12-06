@@ -310,15 +310,15 @@ void aw_set_on_dialog(byte d) {
 //-- DESTROY WINDOW
 void aw_destroy(AWINDOWP win) {
   ag_setbusy();
-  //-- Set To Unactive
-  win->isActived = 0;
+  //-- Set To Unactive (atomic release so control threads exit promptly)
+  __atomic_store_n(&win->isActived, 0, __ATOMIC_RELEASE);
   //-- Wait Thread To Closed
   int threadwait_n = 0;
   
-  while (win->threadnum > 0) {
+  while (__atomic_load_n(&win->threadnum, __ATOMIC_ACQUIRE) > 0) {
     usleep(500);
     
-    if (threadwait_n++ > 1000) {
+    if (threadwait_n++ > 2000) {
       break;
     }
   }
@@ -402,8 +402,8 @@ void aw_redraw(AWINDOWP win) {
 
 //-- Show Window
 void aw_show_ex2(AWINDOWP win, byte anitype, int x, int pos, int w, int h, ACONTROLP firstFocus) {
-  win->threadnum    = 0;
-  win->isActived    = 1;
+  __atomic_store_n(&win->threadnum, 0, __ATOMIC_RELEASE);
+  __atomic_store_n(&win->isActived, 1, __ATOMIC_RELEASE);
   
   //-- Find First Focus
   if (win->controln > 0) {

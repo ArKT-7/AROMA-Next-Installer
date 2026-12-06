@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2011 Ahmad Amarullah ( http://amarullz.com/ )
+ * Copyright (C) 2026 Miustone (AROMA-Next-Installer)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,12 +20,33 @@
  * -------------
  * AROMA UI: Thread Manager for Window Controls
  *
+ * Race-free lifecycle: win->threadnum is incremented atomically on the caller
+ * thread BEFORE pthread_create() so aw_destroy() is guaranteed to wait until
+ * every spawned control thread exits before freeing controls or the window.
  */
 #include "../aroma.h"
 
+static inline byte ac_win_active(AWINDOWP win) {
+  return (win != NULL && __atomic_load_n(&win->isActived, __ATOMIC_ACQUIRE) != 0) ? 1 : 0;
+}
+
+static inline byte ac_is_touched_ctl(ACONTROLP ctl) {
+  if (!ontouch() || !ctl || !ctl->win) return 0;
+  int ti = ctl->win->touchIndex;
+  if (ti < 0 || ti >= ctl->win->controln) return 0;
+  return ((ACONTROLP) ctl->win->controls[ti] == ctl) ? 1 : 0;
+}
+
+static inline void ac_thread_release(AWINDOWP win) {
+  if (win != NULL) {
+    __atomic_fetch_sub(&win->threadnum, 1, __ATOMIC_SEQ_CST);
+  }
+}
+
 /*************************[ SCROLL TO ]**************************/
-typedef struct  {
+typedef struct {
   ACONTROLP     ctl;
+  AWINDOWP      win;
   int     *     scrollY;
   int           requestY;
   int     *     requestHandler;
@@ -33,53 +55,49 @@ typedef struct  {
 
 static void * ac_scrolltothread(void * cookie) {
   ASCROLLTODATAP dt = (ASCROLLTODATAP) cookie;
-  
-  if (dt->ctl->win->isActived) {
-    dt->ctl->win->threadnum++;
-  }
-  else {
+  AWINDOWP win = dt->win;
+
+  if (!ac_win_active(win)) {
     free(dt);
+    ac_thread_release(win);
     return NULL;
   }
-  
+
   dt->ctl->forceNS = 1;
-  
-  while (dt->scrollY[0] != dt->requestY) {
+
+  while (ac_win_active(win) && dt->scrollY[0] != dt->requestY) {
     int diff = floor(((float) (dt->scrollY[0] - dt->requestY)) * 0.5);
-    
+
     if (abs(diff) < 1) {
       dt->scrollY[0] = dt->requestY;
     }
     else {
       dt->scrollY[0] -= diff;
     }
-    
+
+    if (!ac_win_active(win)) {
+      break;
+    }
+
     //-- REDRAW
     dt->ctl->ondraw(dt->ctl);
-    aw_draw(dt->ctl->win);
-    
+    aw_draw(win);
+
     if (dt->requestHandler[0] != dt->requestValue) {
       break;
     }
-    
-    if (!dt->ctl->win->isActived) {
+
+    if (!ac_win_active(win) || ac_is_touched_ctl(dt->ctl)) {
       break;
     }
-    
-    if (ontouch()) {
-      ACONTROLP nctl = (ACONTROLP) dt->ctl->win->controls[dt->ctl->win->touchIndex];
-      
-      if (nctl == dt->ctl) {
-        break;
-      }
-    }
   }
-  
+
   dt->ctl->forceNS = 0;
-  dt->ctl->win->threadnum--;
   free(dt);
+  ac_thread_release(win);
   return NULL;
 }
+
 void ac_regscrollto(
   ACONTROLP       ctl,
   int      *      scrollY,
@@ -88,110 +106,119 @@ void ac_regscrollto(
   int      *      requestHandler,
   int             requestValue
 ) {
+  if (!ctl || !ac_win_active(ctl->win)) return;
+
+  if (requestY < 0) requestY = 0;
+  if (requestY > maxScrollY) requestY = maxScrollY;
+  if (requestY == scrollY[0]) return;
+
   ASCROLLTODATAP fdt = (ASCROLLTODATAP) malloc(sizeof(ASCROLLTODATA));
-  fdt->ctl          = ctl;
-  fdt->scrollY      = scrollY;
-  fdt->requestY     = requestY;
-  fdt->requestHandler   = requestHandler;
-  fdt->requestValue     = requestValue;
-  
-  if (fdt->requestY < 0) {
-    fdt->requestY = 0;
-  }
-  
-  if (fdt->requestY > maxScrollY) {
-    fdt->requestY = maxScrollY;
-  }
-  
-  if (fdt->requestY != fdt->scrollY[0]) {
-    pthread_t threadscrollto;
-    pthread_create(&threadscrollto, NULL, ac_scrolltothread, (void *) fdt);
+  fdt->ctl            = ctl;
+  fdt->win            = ctl->win;
+  fdt->scrollY        = scrollY;
+  fdt->requestY       = requestY;
+  fdt->requestHandler = requestHandler;
+  fdt->requestValue   = requestValue;
+
+  __atomic_fetch_add(&ctl->win->threadnum, 1, __ATOMIC_SEQ_CST);
+  pthread_t threadscrollto;
+  if (pthread_create(&threadscrollto, NULL, ac_scrolltothread, (void *) fdt) == 0) {
     pthread_detach(threadscrollto);
+  }
+  else {
+    ac_thread_release(ctl->win);
+    free(fdt);
   }
 }
 
 /*************************[ TAP WAIT ]**************************/
-typedef struct  {
+typedef struct {
   ACONTROLP     ctl;
+  AWINDOWP      win;
   int     *     moveY;
   int     *     flagpointer;
   int           flagvalue;
 } APUSHWAITDATA, * APUSHWAITDATAP;
+
 static void * ac_pushwaitthread(void * cookie) {
   APUSHWAITDATAP dt = (APUSHWAITDATAP) cookie;
-  
-  if (dt->ctl->win->isActived) {
-    dt->ctl->win->threadnum++;
-  }
-  else {
-    free(dt);
-    return NULL;
-  }
-  
+  AWINDOWP win = dt->win;
+
   int  waitsz  = 0;
   byte isvalid = 1;
-  
+
   while (++waitsz < 180) {
-    if (!dt->ctl->win->isActived) {
+    if (!ac_win_active(win)) {
       isvalid = 0;
       break;
     }
-    
+
     if (dt->moveY[0] == -50) {
       isvalid = 0;
       break;
     }
-    
+
     usleep(500);
   }
-  
-  if ((isvalid) && (dt->moveY[0] != -50)) {
+
+  if (isvalid && ac_win_active(win) && (dt->moveY[0] != -50)) {
     dt->flagpointer[0] = dt->flagvalue;
     dt->ctl->ondraw(dt->ctl);
-    aw_draw(dt->ctl->win);
+    aw_draw(win);
   }
-  
-  dt->ctl->win->threadnum--;
+
   free(dt);
+  ac_thread_release(win);
   return NULL;
 }
+
 void ac_regpushwait(
   ACONTROLP     ctl,
   int     *     moveY,
   int     *     flagpointer,
   int           flagvalue
 ) {
+  if (!ctl || !ac_win_active(ctl->win)) return;
+
   APUSHWAITDATAP fdt = (APUSHWAITDATAP) malloc(sizeof(APUSHWAITDATA));
   fdt->ctl         = ctl;
+  fdt->win         = ctl->win;
   fdt->moveY       = moveY;
   fdt->flagpointer = flagpointer;
   fdt->flagvalue   = flagvalue;
+
+  __atomic_fetch_add(&ctl->win->threadnum, 1, __ATOMIC_SEQ_CST);
   pthread_t threadpushwait;
-  pthread_create(&threadpushwait, NULL, ac_pushwaitthread, (void *) fdt);
-  pthread_detach(threadpushwait);
+  if (pthread_create(&threadpushwait, NULL, ac_pushwaitthread, (void *) fdt) == 0) {
+    pthread_detach(threadpushwait);
+  }
+  else {
+    ac_thread_release(ctl->win);
+    free(fdt);
+  }
 }
 
-
 /*************************[ BOUNCE ]**************************/
-typedef struct  {
+typedef struct {
   ACONTROLP     ctl;
+  AWINDOWP      win;
   int     *     scrollY;
   int           maxScrollY;
 } ABOUNCEDATA, * ABOUNCEDATAP;
+
 static void * ac_bouncethread(void * cookie) {
   ABOUNCEDATAP dt = (ABOUNCEDATAP) cookie;
-  
-  if (dt->ctl->win->isActived) {
-    dt->ctl->win->threadnum++;
-  }
-  else {
+  AWINDOWP win = dt->win;
+
+  if (!ac_win_active(win)) {
     free(dt);
+    ac_thread_release(win);
     return NULL;
   }
-  
+
   int bouncesz    = 0;
   byte bouncetype = 0;
-  
+
   if (dt->scrollY[0] < 0) {
     bouncesz = abs(dt->scrollY[0]);
   }
@@ -199,126 +226,114 @@ static void * ac_bouncethread(void * cookie) {
     bouncetype = 1;
     bouncesz   = dt->scrollY[0] - dt->maxScrollY;
   }
-  
-  while (bouncesz > 0) {
+
+  while (bouncesz > 0 && ac_win_active(win)) {
     if (dt->ctl->forceNS) {
       break;
     }
-    
+
     bouncesz = floor(bouncesz * 0.3);
-    
+
     if (bouncetype) {
       dt->scrollY[0] = dt->maxScrollY + bouncesz;
     }
     else {
       dt->scrollY[0] = 0 - bouncesz;
     }
-    
+
+    if (!ac_win_active(win)) {
+      break;
+    }
+
     //-- REDRAW
     dt->ctl->ondraw(dt->ctl);
-    aw_draw(dt->ctl->win);
-    
-    if (!dt->ctl->win->isActived) {
+    aw_draw(win);
+
+    if (!ac_win_active(win) || ac_is_touched_ctl(dt->ctl)) {
       break;
     }
-    
-    if (ontouch()) {
-      ACONTROLP nctl = (ACONTROLP) dt->ctl->win->controls[dt->ctl->win->touchIndex];
-      
-      if (nctl == dt->ctl) {
-        break;
-      }
-    }
-    
-    if (dt->scrollY[0] == 0) {
-      break;
-    }
-    
-    if (dt->scrollY[0] == dt->maxScrollY) {
+
+    if (dt->scrollY[0] == 0 || dt->scrollY[0] == dt->maxScrollY) {
       break;
     }
   }
-  
-  dt->ctl->win->threadnum--;
+
   free(dt);
+  ac_thread_release(win);
   return NULL;
 }
+
 void ac_regbounce(
   ACONTROLP       ctl,
   int      *      scrollY,
   int             maxScrollY
 ) {
+  if (!ctl || !ac_win_active(ctl->win)) return;
+
   ABOUNCEDATAP fdt = (ABOUNCEDATAP) malloc(sizeof(ABOUNCEDATA));
-  fdt->ctl          = ctl;
-  fdt->scrollY      = scrollY;
-  fdt->maxScrollY   = maxScrollY;
+  fdt->ctl        = ctl;
+  fdt->win        = ctl->win;
+  fdt->scrollY    = scrollY;
+  fdt->maxScrollY = maxScrollY;
+
+  __atomic_fetch_add(&ctl->win->threadnum, 1, __ATOMIC_SEQ_CST);
   pthread_t threadbounce;
-  pthread_create(&threadbounce, NULL, ac_bouncethread, (void *) fdt);
-  pthread_detach(threadbounce);
+  if (pthread_create(&threadbounce, NULL, ac_bouncethread, (void *) fdt) == 0) {
+    pthread_detach(threadbounce);
+  }
+  else {
+    ac_thread_release(ctl->win);
+    free(fdt);
+  }
 }
 
 /*************************[ FLING ]**************************/
-typedef struct  {
+typedef struct {
   ACONTROLP     ctl;
+  AWINDOWP      win;
   AKINETIC   *  akin;
   int     *     scrollY;
   int           maxScrollY;
 } AFLINGDATA, * AFLINGDATAP;
+
 static void * ac_flingthread(void * cookie) {
   AFLINGDATAP dt = (AFLINGDATAP) cookie;
-  
-  if (dt->ctl->win->isActived) {
-    dt->ctl->win->threadnum++;
-  }
-  else {
+  AWINDOWP win = dt->win;
+
+  if (!ac_win_active(win)) {
     free(dt);
+    ac_thread_release(win);
     return NULL;
   }
-  
-  int mz  = akinetic_fling(dt->akin);
-  float vz = 0.0;
-  
-  while ((mz != 0) && (dt->ctl->win->isActived)) {
+
+  int mz = akinetic_fling(dt->akin);
+
+  while ((mz != 0) && ac_win_active(win)) {
     if (dt->ctl->forceNS) {
       break;
     }
-    
+
     int zz = ceil(dt->akin->velocity);
-    /*vz+=dt->akin->velocity-zz;
-    if (abs(vz)>=1){
-      if (vz<0){
-        vz+=1.0;
-        zz--;
-      }
-      else{
-        vz-=1.0;
-        zz++;
-      }
-    }*/
-    //if (zz!=0){
     dt->scrollY[0] += zz;
-    dt->ctl->ondraw(dt->ctl);
-    aw_draw(dt->ctl->win);
-    //}
-    
-    if (!dt->ctl->win->isActived) {
+    if (!ac_win_active(win)) {
       break;
     }
-    
+
+    dt->ctl->ondraw(dt->ctl);
+    aw_draw(win);
+
+    if (!ac_win_active(win)) {
+      break;
+    }
+
     if ((dt->scrollY[0] < 0 - (dt->ctl->h / 4)) || (dt->scrollY[0] > dt->maxScrollY + (dt->ctl->h / 4))) {
       break;
     }
-    
-    if (ontouch()) {
-      ACONTROLP nctl = (ACONTROLP) dt->ctl->win->controls[dt->ctl->win->touchIndex];
-      
-      if (nctl == dt->ctl) {
-        break;
-      }
+
+    if (ac_is_touched_ctl(dt->ctl)) {
+      break;
     }
-    
-    //usleep(4000);
-    
+
     if ((dt->scrollY[0] < 0) || (dt->scrollY[0] > dt->maxScrollY)) {
       mz = akinetic_fling_dampered(dt->akin, 0.4);
     }
@@ -326,15 +341,15 @@ static void * ac_flingthread(void * cookie) {
       mz = akinetic_fling(dt->akin);
     }
   }
-  
-  if (dt->ctl->win->isActived) {
+
+  if (ac_win_active(win)) {
     if ((dt->scrollY[0] < 0) || (dt->scrollY[0] > dt->maxScrollY)) {
       ac_regbounce(dt->ctl, dt->scrollY, dt->maxScrollY);
     }
   }
-  
-  dt->ctl->win->threadnum--;
+
   free(dt);
+  ac_thread_release(win);
   return NULL;
 }
 
@@ -344,12 +359,22 @@ void ac_regfling(
   int      *      scrollY,
   int             maxScrollY
 ) {
+  if (!ctl || !ac_win_active(ctl->win)) return;
+
   AFLINGDATAP fdt = (AFLINGDATAP) malloc(sizeof(AFLINGDATA));
-  fdt->ctl          = ctl;
-  fdt->akin         = akin;
-  fdt->scrollY      = scrollY;
-  fdt->maxScrollY   = maxScrollY;
+  fdt->ctl        = ctl;
+  fdt->win        = ctl->win;
+  fdt->akin       = akin;
+  fdt->scrollY    = scrollY;
+  fdt->maxScrollY = maxScrollY;
+
+  __atomic_fetch_add(&ctl->win->threadnum, 1, __ATOMIC_SEQ_CST);
   pthread_t threadfling;
-  pthread_create(&threadfling, NULL, ac_flingthread, (void *) fdt);
-  pthread_detach(threadfling);
+  if (pthread_create(&threadfling, NULL, ac_flingthread, (void *) fdt) == 0) {
+    pthread_detach(threadfling);
+  }
+  else {
+    ac_thread_release(ctl->win);
+    free(fdt);
+  }
 }
