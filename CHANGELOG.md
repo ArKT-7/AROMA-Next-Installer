@@ -47,6 +47,12 @@ All notable changes in **AROMA-Next-Installer** are documented per release below
   - Cleans up `$TMPDIR` across every exit path in `update-binary` and skips `ui_print` pipe framing when `OUTFD=1` (direct stdout).
   - Tries `setprop sys.powerctl reboot[,target]` and `reboot` before raw kernel syscall fallback, suppresses `"AROMA Installer Terminated..."` during pending reboots, and keeps Recovery paused & display held until power-off so Recovery UI never flashes briefly before reboot.
 
+### 📱 Android `BOOTMODE=1` Display, Brightness, Landscape & 64-Bit Stability Hardening
+- **GPU-Accelerated `lockHardwareCanvas()` Presentation (`AniBridge.java`):** Switched `SurfaceControl` frame presentation from legacy CPU `lockCanvas(null)` to GPU `lockHardwareCanvas()` (`C-RGBA_8888` AFBC with hardware `acquireFence`, with automatic software fallback), eliminating Exynos/Tensor DPU horizontal scanline stripe artifacts during rapid touch/scroll interaction.
+- **Keep-Awake WakeLock & Adaptive-Brightness-Safe Slider (`AniBridge.java`, `graph_android.c`, `aroma_settings.c`):** Acquires `PowerManager` `SCREEN_BRIGHT_WAKE_LOCK | ON_AFTER_RELEASE` so 15–30s Android display timeouts never cut off active sessions (with automatic `SurfaceControl` hide/restore on manual power-button screen-off), and routes the in-app brightness slider through `IDisplayManager.setTemporaryBrightness()` so Android Adaptive Brightness never resets user brightness (and seamlessly restores Android's brightness on exit).
+- **Responsive 2-Column Landscape Sheets & 32×32 Tiled Rotation (`aroma_appearance_ui.c`, `aroma_control_button.c`, `aroma_controls.c`, `aroma_graph.c`):** Added automatic 2-column grid layout for the Appearance Hub and Menu sheets in Landscape (`90°`/`270°`), fixed `acbutton()`'s minimum-height floor so compact sheet buttons never overlap neighbors, added mutex-safe rotation + full double-buffer coherence + 32×32 cache-tiled 90°/270° blits, and clipped bottom-sheet slide animations cleanly to sheet bounds.
+- **64-Bit Safety & Thread Hardening (`Android.mk`, `aroma_controls_internal.h`, `aroma_control_threads.c`):** Enforced `-Werror=implicit-function-declaration -Werror=int-conversion` across both `arm64-v8a` and `armeabi-v7a` (eliminating 64-bit pointer truncation in Live Pickers & Dialogs), made control-thread refcounting atomic before `pthread_create()` to prevent fast-close UAF races, and added async-signal-safe crash logging to `/dev/tmp/ani-crash.log`.
+
 ---
 
 ## [V26.12-RC4] — 2026-12-02
