@@ -124,9 +124,13 @@ ACONTROLP acbutton(
   byte isbig,
   byte touchmsg
 ) {
-  //-- Validate Minimum Size
-  if (h < agdp() * 16) {
-    h = agdp() * 16;
+  //-- Validate Minimum Size (respect compact sheet slots so buttons never overlap neighbors)
+  int minH = ag_fontheight(isbig) + (agdp() * 4);
+  if (minH < agdp() * 8) {
+    minH = agdp() * 8;
+  }
+  if (h < minH) {
+    h = minH;
   }
   
   if (w < agdp() * 16) {

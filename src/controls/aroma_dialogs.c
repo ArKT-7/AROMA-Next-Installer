@@ -26,10 +26,19 @@ void aw_clamp_sheet_layout(int item_cnt, int * topPad, int * pad, int * vpad, in
   *btnH   = max(avail / item_cnt, ag_fontheight(0) + (agdp() * 3));
   *winH   = *topPad + ((*btnH + *vpad) * item_cnt) + *pad;
   if (*winH > agh() - (agdp() * 2)) {
-    *vpad = max(1, *vpad / 2);
+    *vpad = max(2, *vpad / 2);
     avail = agh() - *topPad - *pad - (*vpad * item_cnt) - (agdp() * 2);
     *btnH = max(avail / item_cnt, ag_fontheight(0) + (agdp() * 2));
     *winH = *topPad + ((*btnH + *vpad) * item_cnt) + *pad;
+  }
+  if (*winH > agh()) {
+    *topPad = max(agdp() * 2, 4);
+    *pad    = max(agdp(), 2);
+    *vpad   = max(2, agdp() / 2);
+    avail   = agh() - *topPad - *pad - (*vpad * item_cnt);
+    *btnH   = max(avail / item_cnt, ag_fontheight(0) + 4);
+    *winH   = *topPad + ((*btnH + *vpad) * item_cnt) + *pad;
+    if (*winH > agh()) *winH = agh();
   }
 }
 

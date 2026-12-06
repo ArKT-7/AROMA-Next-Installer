@@ -747,19 +747,24 @@ byte aw_themes_submenu(AWINDOWP parent) {
     byte has_bl  = ani_brightness_available();
     byte has_hap = ani_haptics_available();
     byte has_snd = ani_audio_reprobe_now();
-    int item_cnt = 9 + (has_bl ? 1 : 0) + (has_hap ? 1 : 0);
-    int btnH   = agdp() * 20;
+    int opt_cnt  = 8 + (has_bl ? 1 : 0) + (has_hap ? 1 : 0);
+    byte use_2col = (agw() > agh() && agw() >= agdp() * 200) ? 1 : 0;
+    int row_cnt  = use_2col ? (((opt_cnt + 1) / 2) + 1) : (opt_cnt + 1);
+    int btnH   = agdp() * (use_2col ? 18 : 20);
     int pad    = aui_is_m3() ? (agdp() * 5) : (agdp() * 2);
     int topPad = aui_is_m3() ? (agdp() * 10) : (agdp() * 2);
     int vpad   = aui_is_m3() ? (agdp() * 3) : (agdp() * 1);
-    int winH   = topPad + ((btnH + vpad) * item_cnt) + pad;
-    aw_clamp_sheet_layout(item_cnt, &topPad, &pad, &vpad, &btnH, &winH);
-    int winW   = aw_modal_width(0, 240);
+    int winH   = topPad + ((btnH + vpad) * row_cnt) + pad;
+    aw_clamp_sheet_layout(row_cnt, &topPad, &pad, &vpad, &btnH, &winH);
+    int winW   = use_2col ? aw_modal_width(agdp() * 8, 320) : aw_modal_width(0, 240);
     int winX   = (agw() - winW) / 2;
     int winY   = agh() - winH;
+    if (winY < 0) winY = 0;
     int btnY   = winY + topPad;
     int btnX   = winX + pad;
     int btnW   = winW - (pad * 2);
+    int colGap = agdp() * 3;
+    int colW   = use_2col ? ((btnW - colGap) / 2) : btnW;
 
     CANVAS alertbg;
     ag_canvas(&alertbg, agw(), agh());
@@ -797,23 +802,44 @@ byte aw_themes_submenu(AWINDOWP parent) {
              aw_sound_pack_display_name());
     snprintf(lbl_rot,    sizeof(lbl_rot),    "Screen Rotation: %s", rot_name);
 
-    AWINDOWP hWin = aw(&alertbg);
-    int row = 0;
-    acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_theme,  0, 15);
-    acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_accent, 0, 19);
-    acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_font,   0, 16);
-    acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_scale,  0, 24);
-    acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_fsize,  0, 25);
-    acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_tr,     0, 18);
+    char * opt_lbls[12];
+    byte   opt_msgs[12];
+    int    oi = 0;
+    opt_lbls[oi] = lbl_theme;  opt_msgs[oi++] = 15;
+    opt_lbls[oi] = lbl_accent; opt_msgs[oi++] = 19;
+    opt_lbls[oi] = lbl_font;   opt_msgs[oi++] = 16;
+    opt_lbls[oi] = lbl_scale;  opt_msgs[oi++] = 24;
+    opt_lbls[oi] = lbl_fsize;  opt_msgs[oi++] = 25;
+    opt_lbls[oi] = lbl_tr;     opt_msgs[oi++] = 18;
     if (has_bl) {
-      acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_bl,   0, 20);
+      opt_lbls[oi] = lbl_bl;   opt_msgs[oi++] = 20;
     }
     if (has_hap) {
-      acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_hap,  0, 21);
+      opt_lbls[oi] = lbl_hap;  opt_msgs[oi++] = 21;
     }
-    acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_snd,    0, 22);
-    acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_rot,    0, 23);
-    ACONTROLP backbtn = acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, "Done", 0, 5);
+    opt_lbls[oi] = lbl_snd;    opt_msgs[oi++] = 22;
+    opt_lbls[oi] = lbl_rot;    opt_msgs[oi++] = 23;
+
+    AWINDOWP hWin = aw(&alertbg);
+    int bi;
+    for (bi = 0; bi < oi; bi++) {
+      int bx, by, bw;
+      if (use_2col) {
+        int r = bi / 2;
+        int c = bi % 2;
+        bx = btnX + (c * (colW + colGap));
+        by = btnY + ((btnH + vpad) * r);
+        bw = (bi == oi - 1 && (oi % 2) == 1) ? btnW : colW;
+      }
+      else {
+        bx = btnX;
+        by = btnY + ((btnH + vpad) * bi);
+        bw = btnW;
+      }
+      acbutton(hWin, bx, by, bw, btnH, opt_lbls[bi], 0, opt_msgs[bi]);
+    }
+    int doneRow = use_2col ? ((oi + 1) / 2) : oi;
+    ACONTROLP backbtn = acbutton(hWin, btnX, btnY + ((btnH + vpad) * doneRow), btnW, btnH, "Done", 0, 5);
     int shX = (winX > 2) ? (winX - 2) : 0;
     int shY = (winY > 2) ? (winY - 2) : 0;
     int shW = (shX + winW + 4 <= agw()) ? (winW + 4) : (agw() - shX);
@@ -907,19 +933,24 @@ byte aw_showmenu(AWINDOWP parent) {
   on_dialog_window = 2;
   ag_rectopa(agc(),   0, 0, agw(), agh(), AG_COLOR_BLACK, 180);
   byte in_fm = afm_is_active();
-  int item_cnt = in_fm ? 4 : 6;
+  int opt_cnt = in_fm ? 3 : 5;
+  byte use_2col = (agw() > agh() && agw() >= agdp() * 200) ? 1 : 0;
+  int row_cnt = use_2col ? (((opt_cnt + 1) / 2) + 1) : (opt_cnt + 1);
   int btnH   = agdp() * 20;
   int pad    = aui_is_m3() ? (agdp() * 5) : (agdp() * 2);
   int topPad = aui_is_m3() ? (agdp() * 10) : (agdp() * 2);
   int vpad   = aui_is_m3() ? (agdp() * 3) : (agdp() * 1);
-  int winH   = topPad + ((btnH + vpad) * item_cnt) + pad;
-  aw_clamp_sheet_layout(item_cnt, &topPad, &pad, &vpad, &btnH, &winH);
-  int winW   = aw_modal_width(0, 240);
+  int winH   = topPad + ((btnH + vpad) * row_cnt) + pad;
+  aw_clamp_sheet_layout(row_cnt, &topPad, &pad, &vpad, &btnH, &winH);
+  int winW   = use_2col ? aw_modal_width(agdp() * 8, 300) : aw_modal_width(0, 240);
   int winX   = (agw() - winW) / 2;
   int winY   = agh() - winH;
+  if (winY < 0) winY = 0;
   int btnY   = winY + topPad;
   int btnX   = winX + pad;
   int btnW   = winW - (pad * 2);
+  int colGap = agdp() * 3;
+  int colW   = use_2col ? ((btnW - colGap) / 2) : btnW;
   //-- Initializing Canvas
   CANVAS alertbg;
   ag_canvas(&alertbg, agw(), agh());
@@ -927,16 +958,36 @@ byte aw_showmenu(AWINDOWP parent) {
   //-- Draw Window Background (Material 3 Modal Bottom Sheet on AMOLED)
   aw_draw_bottom_sheet_bg(&alertbg, winX, winY, winW, winH);
   //-- Create Window (Top -> Bottom: About, Appearance, Presets, Filemanager, Exit, Back)
-  AWINDOWP hWin   = aw(&alertbg);
-  int row = 0;
-  acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, acfg_var.text_about, 0, 11);
-  acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, "Appearance", 0, 15);
+  char * mlbls[6];
+  byte   mmsgs[6];
+  int    mi = 0;
+  mlbls[mi] = acfg_var.text_about;      mmsgs[mi++] = 11;
+  mlbls[mi] = "Appearance";             mmsgs[mi++] = 15;
   if (!in_fm) {
-    acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, "Presets (.anipreset)", 0, 18);
-    acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, "Filemanager", 0, 17);
+    mlbls[mi] = "Presets (.anipreset)"; mmsgs[mi++] = 18;
+    mlbls[mi] = "Filemanager";          mmsgs[mi++] = 17;
   }
-  acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, "Exit", 0, 14);
-  ACONTROLP backbtn = acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, acfg_var.text_back, 0, 5);
+  mlbls[mi] = "Exit";                   mmsgs[mi++] = 14;
+  AWINDOWP hWin   = aw(&alertbg);
+  int bi;
+  for (bi = 0; bi < mi; bi++) {
+    int bx, by, bw;
+    if (use_2col) {
+      int r = bi / 2;
+      int c = bi % 2;
+      bx = btnX + (c * (colW + colGap));
+      by = btnY + ((btnH + vpad) * r);
+      bw = (bi == mi - 1 && (mi % 2) == 1) ? btnW : colW;
+    }
+    else {
+      bx = btnX;
+      by = btnY + ((btnH + vpad) * bi);
+      bw = btnW;
+    }
+    acbutton(hWin, bx, by, bw, btnH, mlbls[bi], 0, mmsgs[bi]);
+  }
+  int backRow = use_2col ? ((mi + 1) / 2) : mi;
+  ACONTROLP backbtn = acbutton(hWin, btnX, btnY + ((btnH + vpad) * backRow), btnW, btnH, acfg_var.text_back, 0, 5);
   /* Focus Back button subtly instead of screaming highlight on About */
   int mshX = (winX > 2) ? (winX - 2) : 0;
   int mshY = (winY > 2) ? (winY - 2) : 0;
