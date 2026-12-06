@@ -1157,7 +1157,7 @@ byte aui_wizard_run_zip(const char * zpath) {
   if (!zpath || !zpath[0]) return 0;
 
   AZMEM mem;
-  if (!az_readmem(&mem, zpath, 0)) {
+  if (!az_readmem(&mem, zpath, 1)) {
     return 0;
   }
 

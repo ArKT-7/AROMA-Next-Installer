@@ -59,6 +59,13 @@ static void test_json_parser(void) {
 
   ani_json_free(root);
 
+  /* Trailing NUL padding (like az_readmem with bytesafe=0) must parse cleanly */
+  const char nul_padded[] = "{\"ok\":true}\0\0";
+  ani_json_val_t * np = ani_json_parse(nul_padded, sizeof(nul_padded), &err);
+  assert(np != NULL);
+  assert(ani_json_bool(ani_json_obj_get(np, "ok"), 0) == 1);
+  ani_json_free(np);
+
   /* Error cases must fail cleanly without leaking */
   const char * bad1 = "{ \"unterminated\": \"abc }";
   assert(ani_json_parse(bad1, strlen(bad1), &err) == NULL);

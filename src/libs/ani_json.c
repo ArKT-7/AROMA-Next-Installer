@@ -496,6 +496,10 @@ ani_json_val_t * ani_json_parse(const char * src, size_t len, ani_json_err_t * e
     if (err) snprintf(err->msg, sizeof(err->msg), "null input");
     return NULL;
   }
+  /* Trim trailing NUL padding (e.g. az_readmem(..., bytesafe=0) includes NUL in sz) */
+  while (len > 0 && src[len - 1] == '\0') {
+    len--;
+  }
   /* Strip optional UTF-8 BOM */
   if (len >= 3 && (unsigned char) src[0] == 0xEF &&
       (unsigned char) src[1] == 0xBB && (unsigned char) src[2] == 0xBF) {
