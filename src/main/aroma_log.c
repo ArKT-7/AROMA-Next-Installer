@@ -36,6 +36,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/utsname.h>
+#include <sys/vfs.h>
 #include <time.h>
 #include <unistd.h>
 #include "../aroma.h"
@@ -43,6 +44,21 @@
 static char g_ani_last_log_path[512] = {0};
 static int  g_ani_last_exit_code     = 0;
 static byte g_ani_has_exit_code      = 0;
+
+byte ani_dir_is_mounted(const char * dir) {
+  struct stat st;
+  struct statfs dfs;
+  if (!dir || stat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) {
+    return 0;
+  }
+  if (statfs(dir, &dfs) == 0) {
+    unsigned long ft = (unsigned long) dfs.f_type;
+    if (ft == 0x858458f6UL || ft == 0x01021994UL) { /* ramfs / tmpfs */
+      return 0;
+    }
+  }
+  return 1;
+}
 
 static int ani_mkdir_p(const char * dir) {
   if (!dir || !dir[0]) return 0;
@@ -343,11 +359,11 @@ static FILE * ani_open_log_target(const char * project, const char * compact_ts,
   for (i = 0; roots[i] != NULL; i++) {
     char dir[400];
     snprintf(dir, sizeof(dir), "%s/%s", roots[i], project);
-    /* Avoid creating bogus /sdcard directory on rootfs if /sdcard doesn't exist at all */
-    if (i == 0 && access("/sdcard", F_OK) != 0) continue;
-    if (i == 1 && access("/data/media/0", F_OK) != 0) continue;
-    if (i == 2 && access("/storage/emulated/0", F_OK) != 0) continue;
-    if (i == 3 && access("/cache", W_OK) != 0) continue;
+    /* Skip unmounted rootfs stubs (/sdcard, /cache, etc.) on AOSP recovery ramdisks */
+    if (i == 0 && !ani_dir_is_mounted("/sdcard")) continue;
+    if (i == 1 && !ani_dir_is_mounted("/data/media/0")) continue;
+    if (i == 2 && !ani_dir_is_mounted("/storage/emulated/0")) continue;
+    if (i == 3 && (!ani_dir_is_mounted("/cache") || access("/cache", W_OK) != 0)) continue;
 
     if (!ani_mkdir_p(dir)) continue;
 
