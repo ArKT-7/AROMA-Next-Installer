@@ -719,6 +719,7 @@ byte aft_drawfont(CANVAS * _b, byte isbig, int fpos, int xpos, int ypos, color c
         }
       }
     }
+    ag_mark_dirty(_b, xpos + bit->left, (ypos + fh - m->y) - bit->top, bmp_w, bit->bitmap.rows);
   }
   else {
     int xx, yy;

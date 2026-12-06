@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2011 Ahmad Amarullah ( http://amarullz.com/ )
+ * Copyright (C) 2026 Miustone (AROMA-Next-Installer)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,194 +15,210 @@
  * limitations under the License.
  */
 
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <string.h>
 #include <signal.h>
 
 #ifndef _AROMA_NODEBUG
-#include <sys/statfs.h>
-#include <dirent.h>
-#include <sys/stat.h>
-#include <string.h>
-#include <unistd.h>
+#include <pthread.h>
 
-#define AROMA_MEM_TMPDIR "/tmp/aroma-memory"
-long aroma_isexist_mem(void * x) {
-  char pn[256];
-  snprintf(pn, 256, "%s/%llx", AROMA_MEM_TMPDIR, (unsigned long long)(uintptr_t) x);
-  FILE * fp = fopen(pn, "r");
-  
-  if (fp) {
-    long sz = 0;
-    fread(&sz, 1, sizeof(long), fp);
-    fclose(fp);
-    return sz;
-  }
-  
-  return 0;
+/*
+ * Lightweight, thread-safe in-memory allocation tracker (replaces the old
+ * /tmp/aroma-memory/<addr> per-allocation file approach).
+ */
+#define AROMA_MEM_BUCKETS 16384 /* Power of two */
+
+typedef struct {
+  void       * ptr;
+  size_t       size;
+  long         line;
+  const char * filename;
+  uint8_t      state; /* 0 = empty, 1 = occupied, 2 = tombstone */
+} aroma_mem_slot_t;
+
+static aroma_mem_slot_t g_mem_table[AROMA_MEM_BUCKETS];
+static pthread_mutex_t  g_mem_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static inline size_t aroma_mem_hash(const void * ptr) {
+  uintptr_t v = (uintptr_t) ptr;
+  v ^= v >> 16;
+  v *= (uintptr_t) 0x45d9f3bU;
+  v ^= v >> 16;
+  return (size_t) (v & (AROMA_MEM_BUCKETS - 1));
 }
-void aroma_touch_memaddr(void * x, long sz, long line, char * filename) {
-  long fz = aroma_isexist_mem(x);
-  
-  if (fz == 0) {
-    char pn[256];
-    snprintf(pn, 256, "%s/%llx", AROMA_MEM_TMPDIR, (unsigned long long)(uintptr_t) x);
-    FILE * fp = fopen(pn, "wb");
-    if (fp) {
-      fwrite(&sz, 1, sizeof(long), fp);
-      fwrite(&line, 1, sizeof(long), fp);
-      fwrite(filename, 1, strlen(filename), fp);
-      fclose(fp);
+
+static void aroma_track_add(void * ptr, size_t sz, long line, const char * filename) {
+  if (!ptr) return;
+  pthread_mutex_lock(&g_mem_lock);
+  size_t idx = aroma_mem_hash(ptr);
+  size_t first_tomb = AROMA_MEM_BUCKETS;
+  for (size_t probe = 0; probe < AROMA_MEM_BUCKETS; probe++) {
+    size_t i = (idx + probe) & (AROMA_MEM_BUCKETS - 1);
+    if (g_mem_table[i].state == 1 && g_mem_table[i].ptr == ptr) {
+      g_mem_table[i].size     = sz;
+      g_mem_table[i].line     = line;
+      g_mem_table[i].filename = filename;
+      pthread_mutex_unlock(&g_mem_lock);
+      return;
+    }
+    if (g_mem_table[i].state == 2 && first_tomb == AROMA_MEM_BUCKETS) {
+      first_tomb = i;
+    } else if (g_mem_table[i].state == 0) {
+      size_t dst = (first_tomb < AROMA_MEM_BUCKETS) ? first_tomb : i;
+      g_mem_table[dst].ptr      = ptr;
+      g_mem_table[dst].size     = sz;
+      g_mem_table[dst].line     = line;
+      g_mem_table[dst].filename = filename;
+      g_mem_table[dst].state    = 1;
+      pthread_mutex_unlock(&g_mem_lock);
+      return;
     }
   }
+  pthread_mutex_unlock(&g_mem_lock);
 }
-void aroma_unlink_memaddr(void * x) {
-  long fz = aroma_isexist_mem(x);
-  
-  if (fz) {
-    char pn[256];
-    snprintf(pn, 256, "%s/%llx", AROMA_MEM_TMPDIR, (unsigned long long)(uintptr_t) x);
-    unlink(pn);
-  }
-}
-void aroma_dump_malloc() {
-  const char * path = AROMA_MEM_TMPDIR;
-  DIR * d = opendir(path);
-  size_t path_len = strlen(path);
-  printf("\n\n===================================================\n");
-  printf(    "|                   LEAK INFO:                    |\n");
-  printf(    "===================================================\n\n");
-  
-  if (d) {
-    struct dirent * p;
-    
-    while ((p = readdir(d))) {
-      char * buf;
-      size_t len;
-      
-      if (!strcmp(p->d_name, ".") || !strcmp(p->d_name, "..")) {
-        continue;
-      }
-      
-      len = path_len + strlen(p->d_name) + 2;
-      buf = malloc(len);
-      
-      if (buf) {
-        struct stat statbuf;
-        snprintf(buf, len, "%s/%s", path, p->d_name);
-        
-        if (!stat(buf, &statbuf)) {
-          if (S_ISDIR(statbuf.st_mode)) {
-          }
-          else {
-            uintptr_t memaddr = (uintptr_t) strtoull(p->d_name, NULL, 16);
-            char pn[256];
-            long fz = 0;
-            long fl = 0;
-            char fn[256];
-            memset(fn, 0, 256);
-            snprintf(pn, 256, "%s/%llx", AROMA_MEM_TMPDIR, (unsigned long long) memaddr);
-            FILE * fp = fopen(pn, "r");
-            
-            if (fp) {
-              fread(&fz, 1, sizeof(long), fp);
-              fread(&fl, 1, sizeof(long), fp);
-              fread(fn, 1, 255, fp);
-              fclose(fp);
-            }
-            
-            char str[10];
-            memset(str, 0, 10);
-            
-            if (fz > 0) {
-              snprintf(str, 10, "%s", (char *) memaddr);
-            }
-            
-            printf("[0x%llx %ldb] = \"%s\" LINE %ld <%s>\n", (unsigned long long) memaddr, fz, fn, fl, str);
-          }
-        }
-        
-        free(buf);
-      }
+
+static void aroma_track_del(void * ptr) {
+  if (!ptr) return;
+  pthread_mutex_lock(&g_mem_lock);
+  size_t idx = aroma_mem_hash(ptr);
+  for (size_t probe = 0; probe < AROMA_MEM_BUCKETS; probe++) {
+    size_t i = (idx + probe) & (AROMA_MEM_BUCKETS - 1);
+    if (g_mem_table[i].state == 0) break;
+    if (g_mem_table[i].state == 1 && g_mem_table[i].ptr == ptr) {
+      g_mem_table[i].ptr   = NULL;
+      g_mem_table[i].state = 2;
+      break;
     }
-    
-    closedir(d);
   }
-  
-  printf("\n\n===================================================\n\n");
+  pthread_mutex_unlock(&g_mem_lock);
 }
-#endif
 
+void aroma_memory_debug_init(void) {
+  pthread_mutex_lock(&g_mem_lock);
+  memset(g_mem_table, 0, sizeof(g_mem_table));
+  pthread_mutex_unlock(&g_mem_lock);
+}
 
-static int aroma_parent_pid  = 0;
+void aroma_dump_malloc(void) {
+  pthread_mutex_lock(&g_mem_lock);
+  size_t leaks = 0;
+  size_t bytes = 0;
+  printf("\n===================================================\n");
+  printf(  "|                   LEAK INFO:                    |\n");
+  printf(  "===================================================\n");
+  for (size_t i = 0; i < AROMA_MEM_BUCKETS; i++) {
+    if (g_mem_table[i].state == 1) {
+      printf("[0x%llx %zub] = \"%s\" LINE %ld\n",
+             (unsigned long long)(uintptr_t) g_mem_table[i].ptr,
+             g_mem_table[i].size,
+             g_mem_table[i].filename ? g_mem_table[i].filename : "?",
+             g_mem_table[i].line);
+      leaks++;
+      bytes += g_mem_table[i].size;
+    }
+  }
+  printf("Total active allocations: %zu (%zu bytes)\n", leaks, bytes);
+  printf("===================================================\n\n");
+  pthread_mutex_unlock(&g_mem_lock);
+}
+#endif /* !_AROMA_NODEBUG */
+
+static int aroma_parent_pid = 0;
+
 void aroma_memory_parentpid(int parent_pid) {
   aroma_parent_pid = parent_pid;
 }
+
 void aroma_memory_terminate(const char * message) {
-  fprintf(stdout, "\n\naroma/FATAL-ERROR: %s\n\n", message);
-  
-  if (aroma_parent_pid) {
-    kill(aroma_parent_pid, 18);
+  fprintf(stderr, "\n\naroma/FATAL-ERROR: %s\n\n", message ? message : "Out Of Memory");
+  fflush(stderr);
+  fflush(stdout);
+
+#ifdef SIGCONT
+  if (aroma_parent_pid > 1) {
+    kill(aroma_parent_pid, SIGCONT);
   }
-  
-  exit(-1);
-}
-void * aroma_realloc ( void * x, size_t size
-#ifndef _AROMA_NODEBUG
-                       , long line, char * filename
 #endif
-                     ) {
-#ifndef _AROMA_NODEBUG
-  aroma_unlink_memaddr(x);
-#endif
-  void * ret = realloc(x, size);
-#ifndef _AROMA_NODEBUG
-  aroma_touch_memaddr(ret, size, line, filename);
-#endif
-  return ret;
+
+  exit(EXIT_FAILURE);
 }
 
 void * aroma_malloc(size_t size
 #ifndef _AROMA_NODEBUG
-                    , long line, char * filename
+                    , long line, const char * filename
 #endif
                    ) {
-  void * ret = malloc(size);
-  
-  if (!ret && !size) {
-    ret = malloc(1);
-  }
-  
+  void * ret = malloc(size ? size : 1);
   if (!ret) {
-    if (!ret && !size) {
-      ret = malloc(1);
-    }
-    
-    if (!ret) {
-      aroma_memory_terminate("Out Of Memory...\n");
-    }
+    aroma_memory_terminate("Out Of Memory (malloc)");
   }
-  
 #ifndef _AROMA_NODEBUG
-  aroma_touch_memaddr(ret, size, line, filename);
+  aroma_track_add(ret, size, line, filename);
 #endif
   return ret;
 }
 
-void aroma_free(void ** x) {
+void * aroma_calloc(size_t nmemb, size_t size
 #ifndef _AROMA_NODEBUG
-  aroma_unlink_memaddr(*x);
+                    , long line, const char * filename
 #endif
-  
-  if (*x != NULL) {
-    free(*x);
-    *x = NULL;
+                   ) {
+  if (nmemb > 0 && size > SIZE_MAX / nmemb) {
+    aroma_memory_terminate("Allocation Overflow (calloc)");
   }
+  void * ret = calloc(nmemb ? nmemb : 1, size ? size : 1);
+  if (!ret) {
+    aroma_memory_terminate("Out Of Memory (calloc)");
+  }
+#ifndef _AROMA_NODEBUG
+  aroma_track_add(ret, nmemb * size, line, filename);
+#endif
+  return ret;
 }
 
+void * aroma_realloc(void * ptr, size_t size
 #ifndef _AROMA_NODEBUG
-void aroma_memory_debug_init() {
-  create_directory(AROMA_MEM_TMPDIR, 0777);
-}
+                     , long line, const char * filename
 #endif
+                    ) {
+  if (size == 0) {
+#ifndef _AROMA_NODEBUG
+    aroma_track_del(ptr);
+#endif
+    free(ptr);
+    return NULL;
+  }
+
+#ifndef _AROMA_NODEBUG
+  aroma_track_del(ptr);
+#endif
+  void * ret = realloc(ptr, size);
+  if (!ret) {
+    aroma_memory_terminate("Out Of Memory (realloc)");
+  }
+#ifndef _AROMA_NODEBUG
+  aroma_track_add(ret, size, line, filename);
+#endif
+  return ret;
+}
+
+void aroma_free_raw(void * ptr) {
+  if (!ptr) return;
+#ifndef _AROMA_NODEBUG
+  aroma_track_del(ptr);
+#endif
+  free(ptr);
+}
+
+void aroma_free(void ** ptr) {
+  if (ptr && *ptr != NULL) {
+    aroma_free_raw(*ptr);
+    *ptr = NULL;
+  }
+}

@@ -10,7 +10,7 @@
 ###
 
 ini_set("rom_name",    "AROMA-Next Demo");
-ini_set("rom_version", "26.12-RC1");
+ini_set("rom_version", "26.12-RC5");
 ini_set("rom_author",  "Miustone");
 ini_set("rom_device",  "Universal arm64/arm32");
 ini_set("rom_date",    "2026");
@@ -36,14 +36,14 @@ theme("amoled");
 viewbox(
     "AROMA-Next-Demo",
     "<@center><b>AROMA-Next-Installer (ANI)</b>\n" +
-    "64-bit DRM/KMS NextGen Engine  •  V26.11 RC5</@>\n\n" +
-    "<b>What's New in RC5:</b>\n\n" +
-    "• <b>AMOLED Modern & Material 3 You</b>\n" +
-    "  Pure OLED black, rounded cards, slim top status bar & redesigned icons.\n\n" +
-    "• <b>1-Tap Live Appearance Hub</b>\n" +
-    "  Open the 3-dot menu -> <b>Appearance</b> to preview Themes, Accents, Fonts & Transitions live.\n\n" +
-    "• <b>Interactive slider(...) & Lossless PNG Screenshots</b>\n" +
-    "  Press Vol-Down + Power anytime for ~250 KB lossless PNG screenshots.\n\n" +
+    "32-Bit ARGB8888 + NEON Engine  •  V26.12-RC5</@>\n\n" +
+    "<b>What's New in V26.12-RC5:</b>\n\n" +
+    "• <b>True 32-Bit ARGB8888 + Dirty-Rects + NEON SIMD</b>\n" +
+    "  Zero 16-bit banding, crisp gradients & true 24-bit PNG screenshots.\n\n" +
+    "• <b>Declarative ani-wizard.json & Live UI/Font Scaling</b>\n" +
+    "  JSON/JSONC wizards alongside 100% backwards-compatible Edify, plus tablet scaling in <b>Appearance</b>.\n\n" +
+    "• <b>Full Touch GUI + Stereo Audio Everywhere</b>\n" +
+    "  Runs natively in Recovery & Magisk/KernelSU/APatch Manager (BOOTMODE=1).\n\n" +
     "<@center><i>Tap Next to explore every feature step by step.</i></@>",
     "@welcome"
 );
@@ -56,7 +56,7 @@ menubox(
     "demo_hub.prop",
     "Full Guided Showcase",        "Explore Themes, Accents, Slider, Fonts, Controls & Install", "@install",
     "Open AROMA-Next-Filemanager", "Bootloop-Saver, ZIP Inspector, Quick Reboot & Diagnostics",  "@default",
-    "Changelog (V26.11)",          "Read the modern AROMA-Next-Installer changelog",              "@update",
+    "Changelog (V26.12-RC5)",      "Read the modern AROMA-Next-Installer changelog",              "@update",
     "Apache 2.0 License",          "View the open-source license & bundled fonts",                "@license"
 );
 
@@ -65,7 +65,7 @@ if prop("demo_hub.prop", "selected") == "2" then
 endif;
 
 if prop("demo_hub.prop", "selected") == "3" then
-    textbox("Changelog", "AROMA-Next-Installer V26.11 Release Notes", "@update", resread("changelog.txt"));
+    textbox("Changelog", "AROMA-Next-Installer V26.12-RC5 Release Notes", "@update", resread("changelog.txt"));
 endif;
 
 if prop("demo_hub.prop", "selected") == "4" then

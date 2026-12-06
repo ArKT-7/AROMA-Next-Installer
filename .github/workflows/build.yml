@@ -11,12 +11,38 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Run Host Unit Tests & Config Linters
+        run: |
+          gcc -std=c11 -Wall -Wextra -Werror \
+            tests/test_wizard_json.c \
+            src/libs/ani_json.c \
+            src/libs/ani_wizard_eval.c \
+            -o /tmp/test_wizard_json
+          /tmp/test_wizard_json
+          gcc -std=c11 -Wall -Wextra -Werror -D_AROMA_NODEBUG \
+            tests/test_edify.c \
+            src/edify/expr.c \
+            src/edify/parser.c \
+            src/libs/aroma_memory.c \
+            -o /tmp/test_edify
+          /tmp/test_edify
+          python3 build.py --check-config \
+            docs/examples/ani-wizard.json \
+            assets/META-INF/com/google/android/aroma-config \
+            demo-template/META-INF/com/google/android/aroma-config \
+            magisk-template/META-INF/com/google/android/aroma-config \
+            filemanager-template/META-INF/com/google/android/aroma-config
 
       - name: Setup Android NDK
         uses: nttld/setup-ndk@v1
@@ -68,7 +94,7 @@ jobs:
             dist/*.zip
 
       - name: Create GitHub Release (Tag or Rolling Latest)
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/'))
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest' }}
