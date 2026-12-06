@@ -31,6 +31,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/elf.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdint.h>
@@ -39,11 +40,29 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/ptrace.h>
+#include <sys/syscall.h>
+#include <sys/uio.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #include <drm/drm.h>
 #include <drm/drm_fourcc.h>
 #include <drm/drm_mode.h>
+#ifdef __x86_64__
+#include <sys/user.h>
+#endif
+
+extern unsigned char ag_android_is_booted_env(void);
+extern unsigned char a_is_paused_pid(int pid);
+extern void a_emergency_resume_ancestors(void);
+
+#ifndef __NR_pidfd_open
+#define __NR_pidfd_open 434
+#endif
+#ifndef __NR_pidfd_getfd
+#define __NR_pidfd_getfd 438
+#endif
 
 #ifndef DRM_MODE_CONNECTED
 #define DRM_MODE_CONNECTED 1
@@ -53,6 +72,7 @@
 #endif
 
 #define AROMA_DRM_MAX_EXTRA_PLANES 16
+#define AROMA_DRM_MAX_TILE_PLANES  8
 
 typedef struct {
   uint32_t plane_id;
@@ -98,6 +118,13 @@ typedef struct {
   unsigned char           has_saved_crtc;
   unsigned char           is_master;
   unsigned char           inherited_fd;
+  unsigned char           stole_master;
+  unsigned char           self_paused_owner;
+  pid_t                   master_owner_pid;
+  pid_t                   master_owner_tid;
+  unsigned long           master_owner_svc_pc;
+  int                     master_owner_fd;
+  int                     master_owner_dup_fd;
   unsigned char           use_atomic;
   unsigned char           atomic_mode;
   unsigned char           is_exynos;
@@ -106,6 +133,8 @@ typedef struct {
   uint32_t                crtc_prop_active;
   uint32_t                crtc_prop_mode_id;
   AROMA_DRM_PLANE_SAVED   prim_plane;
+  AROMA_DRM_PLANE_SAVED   tile_planes[AROMA_DRM_MAX_TILE_PLANES];
+  int                     tile_plane_count;
   AROMA_DRM_PLANE_SAVED   extra_planes[AROMA_DRM_MAX_EXTRA_PLANES];
   int                     extra_plane_count;
   unsigned char           r_shift;
@@ -114,9 +143,20 @@ typedef struct {
   unsigned char           a_shift;
 } AROMA_DRM_CTX;
 
-static AROMA_DRM_CTX ag_drm = { .fd = -1 };
+static AROMA_DRM_CTX ag_drm = {
+  .fd                  = -1,
+  .master_owner_fd     = -1,
+  .master_owner_dup_fd = -1
+};
 static pthread_mutex_t ag_drm_lock = PTHREAD_MUTEX_INITIALIZER;
 static char ag_drm_card_path[64] = "/dev/dri/card0";
+
+static void ag_drm_reset_ctx(void) {
+  memset(&ag_drm, 0, sizeof(ag_drm));
+  ag_drm.fd                  = -1;
+  ag_drm.master_owner_fd     = -1;
+  ag_drm.master_owner_dup_fd = -1;
+}
 
 /* ---- DRM/KMS First-Commit Auto-Watchdog ----------------------------------
  * Guards the first DRM Atomic Commit / legacy SETCRTC against broken vendor
@@ -136,6 +176,10 @@ typedef struct {
   unsigned char    atomic_mode;
 } AROMA_DRM_WATCHDOG;
 
+static int ag_drm_ioctl(int fd, unsigned long req, void * arg);
+static void ag_drm_drop_and_close_fd(void);
+static void ag_drm_restore_owner_master(unsigned char signal_safe);
+
 static int ag_drm_watchdog_timeout_ms(void) {
   const char * env = getenv("AROMA_DRM_WATCHDOG_MS");
   if (env && env[0]) {
@@ -146,6 +190,22 @@ static int ag_drm_watchdog_timeout_ms(void) {
     return v;
   }
   return 1800;
+}
+
+static void ag_drm_wd_write(int fd, const char * buf, size_t len) {
+  size_t off = 0;
+  while (off < len) {
+    ssize_t w = write(fd, buf + off, len - off);
+    if (w > 0) {
+      off += (size_t) w;
+    }
+    else if (w < 0 && errno == EINTR) {
+      continue;
+    }
+    else {
+      break;
+    }
+  }
 }
 
 static void * ag_drm_watchdog_thread(void * arg) {
@@ -167,31 +227,41 @@ static void * ag_drm_watchdog_thread(void * arg) {
   pthread_mutex_unlock(&wd->mtx);
 
   if (!is_done) {
-    FILE * fp = fopen("/tmp/ani-drm.log", "w");
-    if (fp) {
-      fprintf(fp,
-              "AROMA-Next DRM/KMS Watchdog Triggered\n"
-              "stage=%s\n"
-              "card=%s\n"
-              "inherited_fd=%u\n"
-              "conn_id=%u crtc_id=%u plane_id=%u\n"
-              "mode=%ux%u@%uHz fmt=0x%08x\n"
-              "atomic_mode=%u overlays=%d\n"
-              "timeout_ms=%d\n"
-              "action=exit(77) -> automatic --volkey fallback\n",
-              wd->stage, ag_drm_card_path, (unsigned) ag_drm.inherited_fd,
-              ag_drm.conn_id, ag_drm.crtc_id, ag_drm.prim_plane.plane_id,
-              ag_drm.width, ag_drm.height, ag_drm.mode.vrefresh, ag_drm.pixel_format,
-              (unsigned) wd->atomic_mode, ag_drm.extra_plane_count, wd->timeout_ms);
-      fclose(fp);
+    char buf[512];
+    int n = snprintf(buf, sizeof(buf),
+                     "AROMA-Next DRM/KMS Watchdog Triggered\n"
+                     "stage=%s\n"
+                     "card=%s\n"
+                     "inherited_fd=%u\n"
+                     "conn_id=%u crtc_id=%u plane_id=%u\n"
+                     "mode=%ux%u@%uHz fmt=0x%08x\n"
+                     "atomic_mode=%u overlays=%d\n"
+                     "timeout_ms=%d\n"
+                     "action=exit(77) -> automatic --volkey fallback\n",
+                     wd->stage, ag_drm_card_path, (unsigned) ag_drm.inherited_fd,
+                     ag_drm.conn_id, ag_drm.crtc_id, ag_drm.prim_plane.plane_id,
+                     ag_drm.width, ag_drm.height, ag_drm.mode.vrefresh, ag_drm.pixel_format,
+                     (unsigned) wd->atomic_mode, ag_drm.extra_plane_count, wd->timeout_ms);
+    if (n > 0) {
+      size_t len = ((size_t) n >= sizeof(buf)) ? (sizeof(buf) - 1) : (size_t) n;
+      int log_fd = open("/tmp/ani-drm.log", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+      if (log_fd >= 0) {
+        ag_drm_wd_write(log_fd, buf, len);
+        close(log_fd);
+      }
     }
-    fprintf(stdout,
-            "aroma/e: DRM/KMS watchdog timeout (%dms) during %s on %s (conn=%u crtc=%u plane=%u %ux%u) -> exiting 77 for --volkey fallback\n",
-            wd->timeout_ms, wd->stage, ag_drm_card_path,
-            ag_drm.conn_id, ag_drm.crtc_id, ag_drm.prim_plane.plane_id,
-            ag_drm.width, ag_drm.height);
-    fflush(stdout);
-    fflush(stderr);
+    n = snprintf(buf, sizeof(buf),
+                 "aroma/e: DRM/KMS watchdog timeout (%dms) during %s on %s (conn=%u crtc=%u plane=%u %ux%u) -> exiting 77 for --volkey fallback\n",
+                 wd->timeout_ms, wd->stage, ag_drm_card_path,
+                 ag_drm.conn_id, ag_drm.crtc_id, ag_drm.prim_plane.plane_id,
+                 ag_drm.width, ag_drm.height);
+    if (n > 0) {
+      size_t len = ((size_t) n >= sizeof(buf)) ? (sizeof(buf) - 1) : (size_t) n;
+      ag_drm_wd_write(STDOUT_FILENO, buf, len);
+    }
+    ag_drm_drop_and_close_fd();
+    ag_drm_restore_owner_master(1);
+    a_emergency_resume_ancestors();
     _exit(77);
   }
   return NULL;
@@ -335,9 +405,9 @@ static int ag_drm_atomic_commit_internal(uint32_t fb_id,
                                          unsigned char include_extra,
                                          unsigned char restore_saved,
                                          uint32_t flags) {
-  enum { MAX_PROPS = 256 };
-  uint32_t objs[4 + AROMA_DRM_MAX_EXTRA_PLANES];
-  uint32_t cnts[4 + AROMA_DRM_MAX_EXTRA_PLANES];
+  enum { MAX_PROPS = 512 };
+  uint32_t objs[4 + AROMA_DRM_MAX_EXTRA_PLANES + AROMA_DRM_MAX_TILE_PLANES];
+  uint32_t cnts[4 + AROMA_DRM_MAX_EXTRA_PLANES + AROMA_DRM_MAX_TILE_PLANES];
   uint32_t prop_ids[MAX_PROPS];
   uint64_t prop_vals[MAX_PROPS];
   int n_objs  = 0;
@@ -392,7 +462,7 @@ static int ag_drm_atomic_commit_internal(uint32_t fb_id,
   {
     int sp = n_props;
     objs[n_objs] = ag_drm.prim_plane.plane_id;
-    if (restore_saved &&
+    if ((ag_drm.tile_plane_count > 0 || restore_saved) &&
         ag_drm.prim_plane.saved_crtc_w != 0 &&
         ag_drm.prim_plane.saved_crtc_h != 0) {
       ag_drm_push_saved_plane(prop_ids, prop_vals, &n_props, MAX_PROPS,
@@ -414,6 +484,24 @@ static int ag_drm_atomic_commit_internal(uint32_t fb_id,
     }
     cnts[n_objs] = (uint32_t)(n_props - sp);
     n_objs++;
+  }
+
+  /* Sibling primary tile planes (e.g. Qualcomm SDE dual-pipe / split-display) */
+  {
+    int t;
+    for (t = 0; t < ag_drm.tile_plane_count; t++) {
+      const AROMA_DRM_PLANE_SAVED * tp = &ag_drm.tile_planes[t];
+      if (tp->plane_id == 0 || tp->prop_fb_id == 0) {
+        continue;
+      }
+      int sp = n_props;
+      uint64_t use_fb = restore_saved ? tp->saved_fb_id : (uint64_t) fb_id;
+      objs[n_objs] = tp->plane_id;
+      ag_drm_push_saved_plane(prop_ids, prop_vals, &n_props, MAX_PROPS,
+                              tp, use_fb, ag_drm.crtc_id, set_plane_geom);
+      cnts[n_objs] = (uint32_t)(n_props - sp);
+      n_objs++;
+    }
   }
 
   struct drm_mode_atomic atom;
@@ -538,6 +626,8 @@ static unsigned char ag_drm_setup_atomic(uint32_t * io_fb_id) {
   uint32_t active_any_id  = 0, active_any_fb  = 0;
   uint32_t poss_prim_id   = 0, poss_prim_fb   = 0;
   memset(&ag_drm.prim_plane, 0, sizeof(ag_drm.prim_plane));
+  memset(ag_drm.tile_planes, 0, sizeof(ag_drm.tile_planes));
+  ag_drm.tile_plane_count  = 0;
   ag_drm.extra_plane_count = 0;
 
   /* Pass 1: find the plane already driving this CRTC so Qualcomm/SDE and
@@ -591,7 +681,13 @@ static unsigned char ag_drm_setup_atomic(uint32_t * io_fb_id) {
     }
   }
 
-  /* Pass 2: record any remaining active planes on this CRTC as overlays */
+  /* Pass 2: separate sibling primary tile planes (dual/quad pipe split-display)
+   * from independent overlay planes that should be hidden while AROMA runs.
+   */
+  unsigned char prim_is_tiled = (ag_drm.prim_plane.saved_crtc_w > 0 &&
+                                 ag_drm.prim_plane.saved_crtc_h > 0 &&
+                                 (ag_drm.prim_plane.saved_crtc_w < ag_drm.width ||
+                                  ag_drm.prim_plane.saved_crtc_h < ag_drm.height));
   for (i = 0; i < pres.count_planes; i++) {
     if (plane_ids[i] == ag_drm.prim_plane.plane_id) {
       continue;
@@ -602,15 +698,28 @@ static unsigned char ag_drm_setup_atomic(uint32_t * io_fb_id) {
     if (ag_drm_ioctl(fd, DRM_IOCTL_MODE_GETPLANE, &p) != 0) {
       continue;
     }
-    if (p.crtc_id == ag_drm.crtc_id && p.fb_id != 0 &&
-        ag_drm.extra_plane_count < AROMA_DRM_MAX_EXTRA_PLANES) {
-      AROMA_DRM_PLANE_SAVED * ep = &ag_drm.extra_planes[ag_drm.extra_plane_count];
-      ag_drm_load_plane_props(fd, p.plane_id, ep);
-      if (ep->saved_fb_id == 0) {
-        ep->saved_fb_id = p.fb_id;
+    if (p.crtc_id == ag_drm.crtc_id && p.fb_id != 0) {
+      AROMA_DRM_PLANE_SAVED cand;
+      ag_drm_load_plane_props(fd, p.plane_id, &cand);
+      if (cand.saved_fb_id == 0) {
+        cand.saved_fb_id = p.fb_id;
       }
-      if (ep->prop_fb_id && ep->prop_crtc_id) {
-        ag_drm.extra_plane_count++;
+      if (!cand.prop_fb_id || !cand.prop_crtc_id) {
+        continue;
+      }
+      uint64_t ptype = 0;
+      ag_drm_find_prop(fd, p.plane_id, DRM_MODE_OBJECT_PLANE, "type", &ptype);
+      unsigned char same_fb = (ag_drm.prim_plane.saved_fb_id != 0 &&
+                               cand.saved_fb_id == ag_drm.prim_plane.saved_fb_id);
+      unsigned char is_subrect = (cand.saved_crtc_w > 0 && cand.saved_crtc_h > 0 &&
+                                  (cand.saved_crtc_w < ag_drm.width ||
+                                   cand.saved_crtc_h < ag_drm.height));
+      if (prim_is_tiled && (ptype == 1 || same_fb) && is_subrect &&
+          ag_drm.tile_plane_count < AROMA_DRM_MAX_TILE_PLANES) {
+        ag_drm.tile_planes[ag_drm.tile_plane_count++] = cand;
+      }
+      else if (ag_drm.extra_plane_count < AROMA_DRM_MAX_EXTRA_PLANES) {
+        ag_drm.extra_planes[ag_drm.extra_plane_count++] = cand;
       }
     }
   }
@@ -648,21 +757,31 @@ static unsigned char ag_drm_setup_atomic(uint32_t * io_fb_id) {
     ag_drm.mode_blob_id = b.blob_id;
   }
 
-  struct {
+  typedef struct {
     unsigned char set_geom;
     unsigned char inc_crtc;
     unsigned char inc_extra;
     uint32_t      flags;
-  } attempts[4] = {
-    { 1, 1, 1, DRM_MODE_ATOMIC_ALLOW_MODESET },
-    { 1, 0, 1, 0 },
-    { 1, 0, 0, 0 },
-    { 0, 0, 0, 0 },
-  };
+  } AROMA_DRM_ATTEMPT;
+  AROMA_DRM_ATTEMPT attempts[4];
+  if ((ag_drm.inherited_fd || ag_drm.stole_master) && ag_drm.has_saved_crtc &&
+      ag_drm.saved_crtc.mode_valid && ag_drm.prim_plane.saved_fb_id != 0) {
+    /* Active recovery CRTC: prefer updating planes without forcing a modeset */
+    attempts[0] = (AROMA_DRM_ATTEMPT){ 1, 0, 1, 0 };
+    attempts[1] = (AROMA_DRM_ATTEMPT){ 1, 1, 1, DRM_MODE_ATOMIC_ALLOW_MODESET };
+    attempts[2] = (AROMA_DRM_ATTEMPT){ 1, 0, 0, 0 };
+    attempts[3] = (AROMA_DRM_ATTEMPT){ 0, 0, 0, 0 };
+  }
+  else {
+    attempts[0] = (AROMA_DRM_ATTEMPT){ 1, 1, 1, DRM_MODE_ATOMIC_ALLOW_MODESET };
+    attempts[1] = (AROMA_DRM_ATTEMPT){ 1, 0, 1, 0 };
+    attempts[2] = (AROMA_DRM_ATTEMPT){ 1, 0, 0, 0 };
+    attempts[3] = (AROMA_DRM_ATTEMPT){ 0, 0, 0, 0 };
+  }
   unsigned char a;
   unsigned char ok = 0;
   for (a = 0; a < 4; a++) {
-    if (a == 3 && ag_drm.prim_plane.saved_fb_id == 0) {
+    if (attempts[a].set_geom == 0 && ag_drm.prim_plane.saved_fb_id == 0) {
       continue;
     }
     AROMA_DRM_WATCHDOG wd;
@@ -672,7 +791,9 @@ static unsigned char ag_drm_setup_atomic(uint32_t * io_fb_id) {
     int saved_err = errno;
     ag_drm_watchdog_end(&wd);
     if (rc == 0) {
-      ag_drm.atomic_mode = a;
+      ag_drm.atomic_mode = (attempts[a].inc_crtc ? 0 :
+                            (attempts[a].inc_extra ? 1 :
+                             (attempts[a].set_geom ? 2 : 3)));
       ok = 1;
       break;
     }
@@ -681,20 +802,21 @@ static unsigned char ag_drm_setup_atomic(uint32_t * io_fb_id) {
             a, errno, strerror(errno));
   }
   if (!ok) {
-    fprintf(stdout, "aroma/w: DRM Atomic failed all attempts (plane=%u, saved_fb=%llu, overlays=%d), falling back to SETCRTC\n",
-            ag_drm.prim_plane.plane_id, (unsigned long long) ag_drm.prim_plane.saved_fb_id, ag_drm.extra_plane_count);
+    fprintf(stdout, "aroma/w: DRM Atomic failed all attempts (plane=%u, saved_fb=%llu, tiles=%d, overlays=%d), falling back to SETCRTC\n",
+            ag_drm.prim_plane.plane_id, (unsigned long long) ag_drm.prim_plane.saved_fb_id,
+            ag_drm.tile_plane_count, ag_drm.extra_plane_count);
     return 0;
   }
 
   ag_drm.use_atomic = 1;
-  fprintf(stdout, "aroma/s: DRM: Atomic KMS active (amode=%u, plane=%u, saved_fb=%llu, geom=%llu,%llu+%llux%llu, overlays=%d, doublebuf=%u)\n",
+  fprintf(stdout, "aroma/s: DRM: Atomic KMS active (amode=%u, plane=%u, saved_fb=%llu, geom=%llu,%llu+%llux%llu, tiles=%d, overlays=%d, doublebuf=%u)\n",
           ag_drm.atomic_mode, ag_drm.prim_plane.plane_id,
           (unsigned long long) ag_drm.prim_plane.saved_fb_id,
           (unsigned long long) ag_drm.prim_plane.saved_crtc_x,
           (unsigned long long) ag_drm.prim_plane.saved_crtc_y,
           (unsigned long long) ag_drm.prim_plane.saved_crtc_w,
           (unsigned long long) ag_drm.prim_plane.saved_crtc_h,
-          ag_drm.extra_plane_count, ag_drm.has_buf1);
+          ag_drm.tile_plane_count, ag_drm.extra_plane_count, ag_drm.has_buf1);
   return 1;
 }
 
@@ -823,6 +945,842 @@ static unsigned char ag_drm_alloc_buf(int fd, int idx, uint32_t pref_fmt) {
   return 1;
 }
 
+/* Fallback for AOSP/LineageOS recovery when recovery holds DRM master */
+
+static void ag_drm_wait_pid_stopped(pid_t pid, int max_ms) {
+  char tdir_path[64];
+  snprintf(tdir_path, sizeof(tdir_path), "/proc/%d/task", (int) pid);
+  int elapsed = 0;
+  while (elapsed < max_ms) {
+    DIR * d = opendir(tdir_path);
+    if (!d) {
+      return;
+    }
+    unsigned char all_stopped = 1;
+    struct dirent * de;
+    while ((de = readdir(d)) != NULL) {
+      if (de->d_name[0] < '0' || de->d_name[0] > '9') {
+        continue;
+      }
+      char st_path[96], buf[512];
+      snprintf(st_path, sizeof(st_path), "/proc/%d/task/%s/stat", (int) pid, de->d_name);
+      FILE * fp = fopen(st_path, "r");
+      if (!fp) {
+        continue;
+      }
+      if (fgets(buf, sizeof(buf), fp)) {
+        char * rp = strrchr(buf, ')');
+        if (rp && rp[1] == ' ' && rp[2] != '\0') {
+          char st_ch = rp[2];
+          if (st_ch != 'T' && st_ch != 't' && st_ch != 'Z' && st_ch != 'X') {
+            all_stopped = 0;
+          }
+        }
+      }
+      fclose(fp);
+      if (!all_stopped) {
+        break;
+      }
+    }
+    closedir(d);
+    if (all_stopped) {
+      return;
+    }
+    usleep(1000);
+    elapsed++;
+  }
+}
+
+static unsigned char ag_drm_is_erestart(long r0) {
+  return (r0 == -512L || r0 == -513L || r0 == -514L || r0 == -516L);
+}
+
+static int ag_drm_waitpid_timeout(pid_t tid, int * out_st, int max_ms) {
+  int elapsed_us = 0;
+  int limit_us   = max_ms * 1000;
+  while (1) {
+    int st = 0;
+    pid_t w = waitpid(tid, &st, __WALL | WNOHANG);
+    if (w == tid) {
+      if (out_st) {
+        *out_st = st;
+      }
+      return 0;
+    }
+    if (w < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      return -1;
+    }
+    if (elapsed_us >= limit_us) {
+      errno = ETIMEDOUT;
+      return -1;
+    }
+    struct timespec ts;
+    ts.tv_sec  = 0;
+    ts.tv_nsec = 100000L;
+    nanosleep(&ts, NULL);
+    elapsed_us += 100;
+  }
+}
+
+static int ag_drm_wait_syscall_stop(pid_t tid) {
+  int st = 0;
+  int guard = 0;
+  while (guard++ < 64) {
+    if (ag_drm_waitpid_timeout(tid, &st, 150) != 0) {
+      return -1;
+    }
+    if (WIFSTOPPED(st) && WSTOPSIG(st) == (SIGTRAP | 0x80)) {
+      return 0;
+    }
+    if (!WIFSTOPPED(st)) {
+      return -1;
+    }
+    int sig = WSTOPSIG(st);
+    if (sig == SIGSTOP || sig == SIGTRAP) {
+      sig = 0;
+    }
+    if (ptrace(PTRACE_SYSCALL, tid, NULL, (void *)(uintptr_t) sig) != 0) {
+      return -1;
+    }
+  }
+  return -1;
+}
+
+#if defined(__aarch64__) || defined(__arm__) || defined(__x86_64__)
+static unsigned long ag_drm_scan_svc_in_maps(pid_t pid, unsigned char prefer_libc_vdso) {
+  char maps_path[64], mem_path[64];
+  snprintf(maps_path, sizeof(maps_path), "/proc/%d/maps", (int) pid);
+  snprintf(mem_path, sizeof(mem_path), "/proc/%d/mem", (int) pid);
+  FILE * fp = fopen(maps_path, "r");
+  if (!fp) {
+    return 0;
+  }
+  int mem_fd = open(mem_path, O_RDONLY | O_CLOEXEC);
+  if (mem_fd < 0) {
+    fclose(fp);
+    return 0;
+  }
+
+  char line[512];
+  unsigned long found = 0;
+  while (!found && fgets(line, sizeof(line), fp)) {
+    unsigned long start = 0, end = 0;
+    char perms[8] = {0};
+    if (sscanf(line, "%lx-%lx %7s", &start, &end, perms) != 3) {
+      continue;
+    }
+    if (perms[0] != 'r' || perms[2] != 'x') {
+      continue;
+    }
+    if (prefer_libc_vdso && !strstr(line, "libc.so") && !strstr(line, "[vdso]")) {
+      continue;
+    }
+    unsigned char buf[4096];
+    unsigned long addr;
+    for (addr = start; addr < end && !found; addr += sizeof(buf)) {
+      size_t chunk = ((end - addr) > sizeof(buf)) ? sizeof(buf) : (size_t)(end - addr);
+      ssize_t n = pread(mem_fd, buf, chunk, (off_t) addr);
+      if (n < 4) {
+        break;
+      }
+#ifdef __x86_64__
+      ssize_t off;
+      for (off = 0; off + 2 <= n; off++) {
+        if (buf[off] == 0x0f && buf[off + 1] == 0x05) {
+          found = addr + (unsigned long) off;
+          break;
+        }
+      }
+#else
+      ssize_t off;
+      for (off = 0; off + 4 <= n; off += 4) {
+        uint32_t insn;
+        memcpy(&insn, buf + off, 4);
+#ifdef __aarch64__
+        if (insn == 0xd4000001U) {
+#else
+        if (insn == 0xef000000U) {
+#endif
+          found = addr + (unsigned long) off;
+          break;
+        }
+      }
+#endif
+    }
+  }
+  close(mem_fd);
+  fclose(fp);
+  return found;
+}
+
+static unsigned long ag_drm_find_svc_gadget(pid_t pid) {
+  unsigned long pc = ag_drm_scan_svc_in_maps(pid, 1);
+  return pc ? pc : ag_drm_scan_svc_in_maps(pid, 0);
+}
+#endif
+
+static int ag_drm_ptrace_attach(pid_t tid, int detach_sig) {
+  if (ptrace(PTRACE_ATTACH, tid, NULL, NULL) != 0) {
+    return -1;
+  }
+  int st = 0;
+  if (ag_drm_waitpid_timeout(tid, &st, 150) != 0) {
+    ptrace(PTRACE_DETACH, tid, NULL, (void *)(uintptr_t) detach_sig);
+    return -1;
+  }
+  if (!WIFSTOPPED(st)) {
+    return -1;
+  }
+  ptrace(PTRACE_SETOPTIONS, tid, NULL, (void *)(uintptr_t) PTRACE_O_TRACESYSGOOD);
+  return 0;
+}
+
+static int ag_drm_ptrace_step(pid_t tid) {
+  if (ptrace(PTRACE_SYSCALL, tid, NULL, NULL) != 0) {
+    return -1;
+  }
+  return ag_drm_wait_syscall_stop(tid);
+}
+
+#if defined(__aarch64__)
+#ifndef NT_PRSTATUS
+#define NT_PRSTATUS 1
+#endif
+#ifndef NT_ARM_SYSTEM_CALL
+#define NT_ARM_SYSTEM_CALL 0x404
+#endif
+
+typedef struct {
+  uint64_t regs[31];
+  uint64_t sp;
+  uint64_t pc;
+  uint64_t pstate;
+} ag_arm64_pt_regs;
+
+static int ag_drm_arm64_get_regs(pid_t tid, ag_arm64_pt_regs * r, int * sysno) {
+  struct iovec iov = { r, sizeof(*r) };
+  if (ptrace(PTRACE_GETREGSET, tid, (void *)(uintptr_t) NT_PRSTATUS, &iov) != 0) {
+    return -1;
+  }
+  struct iovec siov = { sysno, sizeof(*sysno) };
+  if (ptrace(PTRACE_GETREGSET, tid, (void *)(uintptr_t) NT_ARM_SYSTEM_CALL, &siov) != 0) {
+    return -1;
+  }
+  return 0;
+}
+
+static int ag_drm_arm64_set_regs(pid_t tid, const ag_arm64_pt_regs * r, int sysno) {
+  struct iovec iov = { (void *) r, sizeof(*r) };
+  if (ptrace(PTRACE_SETREGSET, tid, (void *)(uintptr_t) NT_PRSTATUS, &iov) != 0) {
+    return -1;
+  }
+  struct iovec siov = { &sysno, sizeof(sysno) };
+  if (ptrace(PTRACE_SETREGSET, tid, (void *)(uintptr_t) NT_ARM_SYSTEM_CALL, &siov) != 0) {
+    return -1;
+  }
+  return 0;
+}
+
+static int ag_drm_remote_ioctl_tid(pid_t pid, pid_t tid, unsigned long * io_svc_pc,
+                                   int target_fd, unsigned long req, unsigned long arg,
+                                   int64_t * out_ret, int detach_sig) {
+  if (ag_drm_ptrace_attach(tid, detach_sig) != 0) {
+    return -1;
+  }
+
+  ag_arm64_pt_regs orig_regs;
+  int orig_sysno = -1;
+  if (ag_drm_arm64_get_regs(tid, &orig_regs, &orig_sysno) != 0) {
+    ptrace(PTRACE_DETACH, tid, NULL, (void *)(uintptr_t) detach_sig);
+    return -1;
+  }
+
+  /* Unwind blocked ERESTART syscall so the kernel replays it cleanly on detach */
+  if (orig_sysno >= 0 && ag_drm_is_erestart((long)(int64_t) orig_regs.regs[0])) {
+    if (ag_drm_ptrace_step(tid) != 0) {
+      ptrace(PTRACE_DETACH, tid, NULL, (void *)(uintptr_t) detach_sig);
+      return -1;
+    }
+    ag_arm64_pt_regs enter_regs;
+    int enter_sysno = -1;
+    if (ag_drm_arm64_get_regs(tid, &enter_regs, &enter_sysno) != 0) {
+      ptrace(PTRACE_DETACH, tid, NULL, (void *)(uintptr_t) detach_sig);
+      return -1;
+    }
+    ag_arm64_pt_regs call_regs = enter_regs;
+    call_regs.regs[0] = (uint64_t)(int64_t) target_fd;
+    call_regs.regs[1] = (uint64_t) req;
+    call_regs.regs[2] = (uint64_t) arg;
+    call_regs.regs[8] = (uint64_t) SYS_ioctl;
+
+    int rc = -1;
+    if (ag_drm_arm64_set_regs(tid, &call_regs, SYS_ioctl) == 0 &&
+        ag_drm_ptrace_step(tid) == 0) {
+      ag_arm64_pt_regs exit_regs;
+      int exit_sysno = -1;
+      if (ag_drm_arm64_get_regs(tid, &exit_regs, &exit_sysno) == 0) {
+        *out_ret = (int64_t) exit_regs.regs[0];
+        rc = 0;
+      }
+    }
+    enter_regs.pc -= 4;
+    enter_regs.regs[8] = (uint64_t) enter_sysno;
+    ag_drm_arm64_set_regs(tid, &enter_regs, -1);
+    ptrace(PTRACE_DETACH, tid, NULL, (void *)(uintptr_t) detach_sig);
+    return rc;
+  }
+
+  unsigned long svc_pc = (io_svc_pc && *io_svc_pc) ? *io_svc_pc : ag_drm_find_svc_gadget(pid);
+  if (!svc_pc) {
+    ptrace(PTRACE_DETACH, tid, NULL, (void *)(uintptr_t) detach_sig);
+    return -1;
+  }
+  if (io_svc_pc) {
+    *io_svc_pc = svc_pc;
+  }
+  ag_arm64_pt_regs call_regs = orig_regs;
+  call_regs.pc      = (uint64_t) svc_pc;
+  call_regs.regs[0] = (uint64_t)(int64_t) target_fd;
+  call_regs.regs[1] = (uint64_t) req;
+  call_regs.regs[2] = (uint64_t) arg;
+  call_regs.regs[8] = (uint64_t) SYS_ioctl;
+
+  int rc = -1;
+  if (ag_drm_arm64_set_regs(tid, &call_regs, -1) == 0 &&
+      ag_drm_ptrace_step(tid) == 0 &&
+      ag_drm_ptrace_step(tid) == 0) {
+    ag_arm64_pt_regs exit_regs;
+    int exit_sysno = -1;
+    if (ag_drm_arm64_get_regs(tid, &exit_regs, &exit_sysno) == 0) {
+      *out_ret = (int64_t) exit_regs.regs[0];
+      rc = 0;
+    }
+  }
+  ag_drm_arm64_set_regs(tid, &orig_regs, orig_sysno);
+  ptrace(PTRACE_DETACH, tid, NULL, (void *)(uintptr_t) detach_sig);
+  return rc;
+}
+#elif defined(__arm__)
+#ifndef PTRACE_GETREGS
+#define PTRACE_GETREGS 12
+#endif
+#ifndef PTRACE_SETREGS
+#define PTRACE_SETREGS 13
+#endif
+#ifndef PTRACE_SET_SYSCALL
+#define PTRACE_SET_SYSCALL 23
+#endif
+
+static int ag_drm_remote_ioctl_tid(pid_t pid, pid_t tid, unsigned long * io_svc_pc,
+                                   int target_fd, unsigned long req, unsigned long arg,
+                                   int64_t * out_ret, int detach_sig) {
+  if (ag_drm_ptrace_attach(tid, detach_sig) != 0) {
+    return -1;
+  }
+
+  unsigned long orig_regs[18];
+  if (ptrace(PTRACE_GETREGS, tid, NULL, orig_regs) != 0) {
+    ptrace(PTRACE_DETACH, tid, NULL, (void *)(uintptr_t) detach_sig);
+    return -1;
+  }
+  if (ag_drm_is_erestart((long) orig_regs[0])) {
+    if (ag_drm_ptrace_step(tid) != 0) {
+      ptrace(PTRACE_DETACH, tid, NULL, (void *)(uintptr_t) detach_sig);
+      return -1;
+    }
+    unsigned long enter_regs[18];
+    if (ptrace(PTRACE_GETREGS, tid, NULL, enter_regs) != 0) {
+      ptrace(PTRACE_DETACH, tid, NULL, (void *)(uintptr_t) detach_sig);
+      return -1;
+    }
+    unsigned long saved_sysno = enter_regs[7];
+    unsigned long call_regs[18];
+    memcpy(call_regs, enter_regs, sizeof(call_regs));
+    call_regs[0] = (unsigned long) target_fd;
+    call_regs[1] = req;
+    call_regs[2] = arg;
+    call_regs[7] = (unsigned long) SYS_ioctl;
+
+    int rc = -1;
+    if (ptrace(PTRACE_SETREGS, tid, NULL, call_regs) == 0 &&
+        ptrace(PTRACE_SET_SYSCALL, tid, NULL, (void *)(uintptr_t) SYS_ioctl) == 0 &&
+        ag_drm_ptrace_step(tid) == 0) {
+      unsigned long exit_regs[18];
+      if (ptrace(PTRACE_GETREGS, tid, NULL, exit_regs) == 0) {
+        *out_ret = (int64_t)(long) exit_regs[0];
+        rc = 0;
+      }
+    }
+    enter_regs[15] -= (enter_regs[16] & 0x20UL) ? 2UL : 4UL;
+    enter_regs[7] = saved_sysno;
+    ptrace(PTRACE_SETREGS, tid, NULL, enter_regs);
+    ptrace(PTRACE_DETACH, tid, NULL, (void *)(uintptr_t) detach_sig);
+    return rc;
+  }
+
+  unsigned long svc_pc = (io_svc_pc && *io_svc_pc) ? *io_svc_pc : ag_drm_find_svc_gadget(pid);
+  if (!svc_pc) {
+    ptrace(PTRACE_DETACH, tid, NULL, (void *)(uintptr_t) detach_sig);
+    return -1;
+  }
+  if (io_svc_pc) {
+    *io_svc_pc = svc_pc;
+  }
+  unsigned long call_regs[18];
+  memcpy(call_regs, orig_regs, sizeof(call_regs));
+  call_regs[15] = svc_pc;
+  call_regs[16] &= ~0x20UL; /* ARM mode for 32-bit svc #0 gadget */
+  call_regs[0] = (unsigned long) target_fd;
+  call_regs[1] = req;
+  call_regs[2] = arg;
+  call_regs[7] = (unsigned long) SYS_ioctl;
+
+  int rc = -1;
+  if (ptrace(PTRACE_SETREGS, tid, NULL, call_regs) == 0 &&
+      ag_drm_ptrace_step(tid) == 0 &&
+      ag_drm_ptrace_step(tid) == 0) {
+    unsigned long exit_regs[18];
+    if (ptrace(PTRACE_GETREGS, tid, NULL, exit_regs) == 0) {
+      *out_ret = (int64_t)(long) exit_regs[0];
+      rc = 0;
+    }
+  }
+  ptrace(PTRACE_SETREGS, tid, NULL, orig_regs);
+  ptrace(PTRACE_DETACH, tid, NULL, (void *)(uintptr_t) detach_sig);
+  return rc;
+}
+#elif defined(__x86_64__)
+static int ag_drm_remote_ioctl_tid(pid_t pid, pid_t tid, unsigned long * io_svc_pc,
+                                   int target_fd, unsigned long req, unsigned long arg,
+                                   int64_t * out_ret, int detach_sig) {
+  if (ag_drm_ptrace_attach(tid, detach_sig) != 0) {
+    return -1;
+  }
+
+  struct user_regs_struct orig_regs;
+  if (ptrace(PTRACE_GETREGS, tid, NULL, &orig_regs) != 0) {
+    ptrace(PTRACE_DETACH, tid, NULL, (void *)(uintptr_t) detach_sig);
+    return -1;
+  }
+  if ((long) orig_regs.orig_rax >= 0 && ag_drm_is_erestart((long) orig_regs.rax)) {
+    if (ag_drm_ptrace_step(tid) != 0) {
+      ptrace(PTRACE_DETACH, tid, NULL, (void *)(uintptr_t) detach_sig);
+      return -1;
+    }
+    struct user_regs_struct enter_regs, call_regs, exit_regs;
+    if (ptrace(PTRACE_GETREGS, tid, NULL, &enter_regs) != 0) {
+      ptrace(PTRACE_DETACH, tid, NULL, (void *)(uintptr_t) detach_sig);
+      return -1;
+    }
+    call_regs = enter_regs;
+    call_regs.orig_rax = (unsigned long long) SYS_ioctl;
+    call_regs.rax      = (unsigned long long) SYS_ioctl;
+    call_regs.rdi      = (unsigned long long)(long long) target_fd;
+    call_regs.rsi      = (unsigned long long) req;
+    call_regs.rdx      = (unsigned long long) arg;
+
+    int rc = -1;
+    if (ptrace(PTRACE_SETREGS, tid, NULL, &call_regs) == 0 &&
+        ag_drm_ptrace_step(tid) == 0 &&
+        ptrace(PTRACE_GETREGS, tid, NULL, &exit_regs) == 0) {
+      *out_ret = (int64_t)(long long) exit_regs.rax;
+      rc = 0;
+    }
+    enter_regs.rip -= 2;
+    enter_regs.rax = enter_regs.orig_rax;
+    ptrace(PTRACE_SETREGS, tid, NULL, &enter_regs);
+    ptrace(PTRACE_DETACH, tid, NULL, (void *)(uintptr_t) detach_sig);
+    return rc;
+  }
+
+  unsigned long svc_pc = (io_svc_pc && *io_svc_pc) ? *io_svc_pc : ag_drm_find_svc_gadget(pid);
+  if (!svc_pc) {
+    ptrace(PTRACE_DETACH, tid, NULL, (void *)(uintptr_t) detach_sig);
+    return -1;
+  }
+  if (io_svc_pc) {
+    *io_svc_pc = svc_pc;
+  }
+  struct user_regs_struct call_regs = orig_regs, exit_regs;
+  call_regs.rip = (unsigned long long) svc_pc;
+  call_regs.rax = (unsigned long long) SYS_ioctl;
+  call_regs.rdi = (unsigned long long)(long long) target_fd;
+  call_regs.rsi = (unsigned long long) req;
+  call_regs.rdx = (unsigned long long) arg;
+
+  int rc = -1;
+  if (ptrace(PTRACE_SETREGS, tid, NULL, &call_regs) == 0 &&
+      ag_drm_ptrace_step(tid) == 0 &&
+      ag_drm_ptrace_step(tid) == 0 &&
+      ptrace(PTRACE_GETREGS, tid, NULL, &exit_regs) == 0) {
+    *out_ret = (int64_t)(long long) exit_regs.rax;
+    rc = 0;
+  }
+  ptrace(PTRACE_SETREGS, tid, NULL, &orig_regs);
+  ptrace(PTRACE_DETACH, tid, NULL, (void *)(uintptr_t) detach_sig);
+  return rc;
+}
+#else
+static int ag_drm_remote_ioctl_tid(pid_t pid, pid_t tid, unsigned long * io_svc_pc,
+                                   int target_fd, unsigned long req, unsigned long arg,
+                                   int64_t * out_ret, int detach_sig) {
+  (void) pid; (void) tid; (void) io_svc_pc; (void) target_fd; (void) req; (void) arg; (void) out_ret; (void) detach_sig;
+  return -1;
+}
+#endif
+
+static int ag_drm_remote_ioctl(pid_t pid, unsigned long * io_svc_pc, int target_fd, unsigned long req,
+                               unsigned long arg, int64_t * out_ret, pid_t * out_tid, int detach_sig) {
+  unsigned long local_svc_pc = io_svc_pc ? *io_svc_pc : 0;
+  if (ag_drm_remote_ioctl_tid(pid, pid, &local_svc_pc, target_fd, req, arg, out_ret, detach_sig) == 0) {
+    if (io_svc_pc && local_svc_pc) *io_svc_pc = local_svc_pc;
+    if (out_tid) *out_tid = pid;
+    return 0;
+  }
+  char tdir_path[64];
+  snprintf(tdir_path, sizeof(tdir_path), "/proc/%d/task", (int) pid);
+  DIR * d = opendir(tdir_path);
+  if (!d) {
+    return -1;
+  }
+  struct dirent * de;
+  while ((de = readdir(d)) != NULL) {
+    if (de->d_name[0] < '0' || de->d_name[0] > '9') {
+      continue;
+    }
+    pid_t tid = (pid_t) atoi(de->d_name);
+    if (tid <= 1 || tid == pid) {
+      continue;
+    }
+    if (ag_drm_remote_ioctl_tid(pid, tid, &local_svc_pc, target_fd, req, arg, out_ret, detach_sig) == 0) {
+      if (io_svc_pc && local_svc_pc) *io_svc_pc = local_svc_pc;
+      if (out_tid) *out_tid = tid;
+      closedir(d);
+      return 0;
+    }
+  }
+  closedir(d);
+  return -1;
+}
+
+static unsigned char ag_drm_comm_is_blocked(pid_t pid, char * comm_out, size_t comm_sz) {
+  char path[64];
+  comm_out[0] = '\0';
+  snprintf(path, sizeof(path), "/proc/%d/comm", (int) pid);
+  FILE * fp = fopen(path, "r");
+  if (!fp) {
+    return 1;
+  }
+  if (fgets(comm_out, (int) comm_sz, fp)) {
+    size_t len = strlen(comm_out);
+    while (len > 0 && (comm_out[len - 1] == '\n' || comm_out[len - 1] == '\r')) {
+      comm_out[--len] = '\0';
+    }
+  }
+  fclose(fp);
+  if (comm_out[0] == '\0') {
+    return 1;
+  }
+  if (strcmp(comm_out, "init") == 0 ||
+      strcmp(comm_out, "adbd") == 0 ||
+      strcmp(comm_out, "surfaceflinger") == 0 ||
+      strstr(comm_out, "composer") != NULL) {
+    return 1;
+  }
+  return 0;
+}
+
+static unsigned char ag_drm_try_steal_from_pid(int our_fd, pid_t pid, const char * card_path) {
+  char comm[64];
+  if (ag_drm_comm_is_blocked(pid, comm, sizeof(comm))) {
+    return 0;
+  }
+
+  char fddir[64];
+  snprintf(fddir, sizeof(fddir), "/proc/%d/fd", (int) pid);
+  DIR * d = opendir(fddir);
+  if (!d) {
+    return 0;
+  }
+
+  int cand_fds[16];
+  int n_cands = 0;
+  struct dirent * de;
+  while ((de = readdir(d)) != NULL && n_cands < 16) {
+    if (de->d_name[0] < '0' || de->d_name[0] > '9') {
+      continue;
+    }
+    char lp[96], target[128];
+    snprintf(lp, sizeof(lp), "/proc/%d/fd/%s", (int) pid, de->d_name);
+    ssize_t len = readlink(lp, target, sizeof(target) - 1);
+    if (len > 0) {
+      target[len] = '\0';
+      if (strcmp(target, card_path) == 0) {
+        cand_fds[n_cands++] = atoi(de->d_name);
+      }
+    }
+  }
+  closedir(d);
+
+  if (n_cands == 0) {
+    return 0;
+  }
+
+  unsigned char we_paused = 0;
+  if (!a_is_paused_pid((int) pid)) {
+    if (kill(pid, SIGSTOP) == 0) {
+      we_paused = 1;
+    }
+  }
+  if (we_paused || a_is_paused_pid((int) pid)) {
+    ag_drm_wait_pid_stopped(pid, 50);
+  }
+
+  int i;
+  for (i = 0; i < n_cands; i++) {
+    int target_fd = cand_fds[i];
+
+    /* Method 1: Linux 5.6+ pidfd_getfd (no ptrace needed) */
+    int pidfd = (int) syscall(__NR_pidfd_open, pid, 0);
+    if (pidfd >= 0) {
+      int dup_fd = (int) syscall(__NR_pidfd_getfd, pidfd, target_fd, 0);
+      close(pidfd);
+      if (dup_fd >= 0) {
+        if (ag_drm_ioctl(dup_fd, DRM_IOCTL_DROP_MASTER, NULL) == 0) {
+          if (ag_drm_ioctl(our_fd, DRM_IOCTL_SET_MASTER, NULL) == 0) {
+            ag_drm.master_owner_pid    = pid;
+            ag_drm.master_owner_fd     = target_fd;
+            ag_drm.master_owner_dup_fd = dup_fd;
+            ag_drm.stole_master        = 1;
+            ag_drm.self_paused_owner   = we_paused;
+            fprintf(stdout, "aroma/s: DRM: Acquired master from pid=%d (%s fd=%d) via pidfd_getfd\n",
+                    (int) pid, comm, target_fd);
+            return 1;
+          }
+          ag_drm_ioctl(dup_fd, DRM_IOCTL_SET_MASTER, NULL);
+        }
+        close(dup_fd);
+      }
+    }
+
+    /* Method 2: ptrace ioctl(DROP_MASTER) for Linux < 5.6 (e.g. 4.14/4.19/5.4) */
+    int64_t rret = -1;
+    pid_t used_tid = 0;
+    unsigned long svc_pc = 0;
+    if (ag_drm_remote_ioctl(pid, &svc_pc, target_fd, DRM_IOCTL_DROP_MASTER, 0, &rret, &used_tid, SIGSTOP) == 0 && rret == 0) {
+      if (ag_drm_ioctl(our_fd, DRM_IOCTL_SET_MASTER, NULL) == 0) {
+        ag_drm.master_owner_pid    = pid;
+        ag_drm.master_owner_tid    = used_tid;
+#if defined(__aarch64__) || defined(__arm__) || defined(__x86_64__)
+        ag_drm.master_owner_svc_pc = svc_pc ? svc_pc : ag_drm_find_svc_gadget(pid);
+#endif
+        ag_drm.master_owner_fd     = target_fd;
+        ag_drm.master_owner_dup_fd = -1;
+        ag_drm.stole_master        = 1;
+        ag_drm.self_paused_owner   = we_paused;
+        fprintf(stdout, "aroma/s: DRM: Acquired master from pid=%d (%s fd=%d) via ptrace\n",
+                (int) pid, comm, target_fd);
+        return 1;
+      }
+      ag_drm_remote_ioctl(pid, &svc_pc, target_fd, DRM_IOCTL_SET_MASTER, 0, &rret, NULL, we_paused ? 0 : SIGSTOP);
+    }
+  }
+
+  if (we_paused) {
+    kill(pid, SIGCONT);
+  }
+  return 0;
+}
+
+static unsigned char ag_drm_acquire_master(int our_fd, const char * card_path) {
+  if (ag_android_is_booted_env()) {
+    return 0;
+  }
+  const char * no_steal = getenv("AROMA_DRM_NO_STEAL");
+  if (no_steal && strcmp(no_steal, "1") == 0) {
+    return 0;
+  }
+
+  pid_t self_pid = getpid();
+  pid_t anc[8];
+  int n_anc = 0;
+  pid_t cur = getppid();
+  while (cur > 1 && n_anc < 8) {
+    anc[n_anc++] = cur;
+    if (ag_drm_try_steal_from_pid(our_fd, cur, card_path)) {
+      return 1;
+    }
+    char st_path[64], buf[512];
+    snprintf(st_path, sizeof(st_path), "/proc/%d/stat", (int) cur);
+    FILE * fp = fopen(st_path, "r");
+    pid_t next_ppid = 0;
+    if (fp) {
+      if (fgets(buf, sizeof(buf), fp)) {
+        char * rp = strrchr(buf, ')');
+        if (rp && rp[1] == ' ' && rp[2] != '\0') {
+          int p = 0;
+          if (sscanf(rp + 2, "%*c %d", &p) == 1) {
+            next_ppid = (pid_t) p;
+          }
+        }
+      }
+      fclose(fp);
+    }
+    if (next_ppid <= 1 || next_ppid == cur) {
+      break;
+    }
+    cur = next_ppid;
+  }
+
+  DIR * pd = opendir("/proc");
+  if (!pd) {
+    return 0;
+  }
+  struct dirent * de;
+  while ((de = readdir(pd)) != NULL) {
+    if (de->d_name[0] < '0' || de->d_name[0] > '9') {
+      continue;
+    }
+    pid_t pid = (pid_t) atoi(de->d_name);
+    if (pid <= 1 || pid == self_pid) {
+      continue;
+    }
+    int k;
+    unsigned char seen = 0;
+    for (k = 0; k < n_anc; k++) {
+      if (anc[k] == pid) {
+        seen = 1;
+        break;
+      }
+    }
+    if (seen) {
+      continue;
+    }
+    if (ag_drm_try_steal_from_pid(our_fd, pid, card_path)) {
+      closedir(pd);
+      return 1;
+    }
+  }
+  closedir(pd);
+  return 0;
+}
+
+static void ag_drm_drop_and_close_fd(void) {
+  if (ag_drm.fd < 0) {
+    return;
+  }
+  if (!ag_drm.inherited_fd) {
+    if (ag_drm.is_master) {
+      ag_drm_ioctl(ag_drm.fd, DRM_IOCTL_DROP_MASTER, NULL);
+    }
+    close(ag_drm.fd);
+  }
+  ag_drm.is_master = 0;
+  ag_drm.fd        = -1;
+}
+
+static void ag_drm_restore_owner_master(unsigned char signal_safe) {
+  if (!ag_drm.stole_master || ag_drm.master_owner_pid <= 0 || ag_drm.master_owner_fd < 0) {
+    return;
+  }
+  if (ag_drm.master_owner_dup_fd >= 0) {
+    ag_drm_ioctl(ag_drm.master_owner_dup_fd, DRM_IOCTL_SET_MASTER, NULL);
+    close(ag_drm.master_owner_dup_fd);
+    ag_drm.master_owner_dup_fd = -1;
+  }
+  else if (ag_drm.master_owner_tid > 0 && ag_drm.master_owner_svc_pc != 0) {
+    int64_t rret = -1;
+    ag_drm_remote_ioctl_tid(ag_drm.master_owner_pid, ag_drm.master_owner_tid,
+                            &ag_drm.master_owner_svc_pc, ag_drm.master_owner_fd,
+                            DRM_IOCTL_SET_MASTER, 0, &rret, 0);
+  }
+  else if (!signal_safe) {
+    int64_t rret = -1;
+    ag_drm_remote_ioctl(ag_drm.master_owner_pid, &ag_drm.master_owner_svc_pc,
+                        ag_drm.master_owner_fd, DRM_IOCTL_SET_MASTER, 0, &rret, NULL, 0);
+  }
+  if (ag_drm.self_paused_owner) {
+    kill(ag_drm.master_owner_pid, SIGCONT);
+    ag_drm.self_paused_owner = 0;
+  }
+  ag_drm.stole_master        = 0;
+  ag_drm.master_owner_pid    = 0;
+  ag_drm.master_owner_tid    = 0;
+  ag_drm.master_owner_svc_pc = 0;
+  ag_drm.master_owner_fd     = -1;
+}
+
+static void ag_drm_restore_scanout(unsigned char log_errors) {
+  unsigned char restored = 0;
+
+  if (ag_drm.use_atomic && ag_drm.prim_plane.saved_fb_id != 0) {
+    uint32_t saved_fb = (uint32_t) ag_drm.prim_plane.saved_fb_id;
+    unsigned char s_geom  = (ag_drm.atomic_mode <= 2) ? 1 : 0;
+    unsigned char s_crtc  = (ag_drm.atomic_mode == 0) ? 1 : 0;
+    unsigned char s_extra = (ag_drm.atomic_mode <= 1) ? 1 : 0;
+    uint32_t      s_flags = (ag_drm.atomic_mode == 0) ? DRM_MODE_ATOMIC_ALLOW_MODESET : 0;
+    if (ag_drm_atomic_commit_internal(saved_fb, s_geom, s_crtc, s_extra, 1, s_flags) == 0) {
+      restored = 1;
+    }
+    else {
+      if (log_errors) {
+        fprintf(stdout, "aroma/w: DRM restore atomic commit (amode=%u) failed (errno=%d: %s)\n",
+                ag_drm.atomic_mode, errno, strerror(errno));
+      }
+      if (ag_drm_atomic_commit_internal(saved_fb, 1, 0, 1, 1, 0) == 0 ||
+          ag_drm_atomic_commit_internal(saved_fb, 1, 1, 1, 1, DRM_MODE_ATOMIC_ALLOW_MODESET) == 0 ||
+          ag_drm_atomic_commit_internal(saved_fb, 1, 0, 0, 1, 0) == 0 ||
+          ag_drm_atomic_commit_internal(saved_fb, 1, 1, 0, 1, DRM_MODE_ATOMIC_ALLOW_MODESET) == 0 ||
+          ag_drm_atomic_commit_internal(saved_fb, 0, 0, 0, 1, 0) == 0 ||
+          ag_drm_atomic_commit_internal(saved_fb, 0, 0, 0, 1, DRM_MODE_ATOMIC_ALLOW_MODESET) == 0) {
+        restored = 1;
+      }
+      else if (log_errors) {
+        fprintf(stdout, "aroma/w: DRM restore atomic commit failed (errno=%d: %s)\n",
+                errno, strerror(errno));
+      }
+    }
+  }
+
+  if (!restored && ag_drm.has_saved_crtc && ag_drm.is_master && ag_drm.saved_crtc.fb_id != 0) {
+    if (!ag_drm.saved_crtc.mode_valid && ag_drm.mode.hdisplay > 0 && ag_drm.mode.vdisplay > 0) {
+      ag_drm.saved_crtc.mode       = ag_drm.mode;
+      ag_drm.saved_crtc.mode_valid = 1;
+    }
+    ag_drm.saved_crtc.set_connectors_ptr = (uint64_t)(uintptr_t) &ag_drm.conn_id;
+    ag_drm.saved_crtc.count_connectors   = 1;
+    ag_drm_ioctl(ag_drm.fd, DRM_IOCTL_MODE_SETCRTC, &ag_drm.saved_crtc);
+  }
+}
+
+static void ag_drm_release_handles(void) {
+  int i;
+  if (ag_drm.mode_blob_id != 0) {
+    struct drm_mode_destroy_blob db;
+    memset(&db, 0, sizeof(db));
+    db.blob_id = ag_drm.mode_blob_id;
+    ag_drm_ioctl(ag_drm.fd, DRM_IOCTL_MODE_DESTROYPROPBLOB, &db);
+    ag_drm.mode_blob_id = 0;
+  }
+  for (i = 0; i < 2; i++) {
+    if (ag_drm.fb_ids[i] != 0) {
+      uint32_t fb_id = ag_drm.fb_ids[i];
+      ag_drm_ioctl(ag_drm.fd, DRM_IOCTL_MODE_RMFB, &fb_id);
+      ag_drm.fb_ids[i] = 0;
+    }
+    if (ag_drm.handles[i] != 0) {
+      struct drm_mode_destroy_dumb dreq;
+      memset(&dreq, 0, sizeof(dreq));
+      dreq.handle = ag_drm.handles[i];
+      ag_drm_ioctl(ag_drm.fd, DRM_IOCTL_MODE_DESTROY_DUMB, &dreq);
+      ag_drm.handles[i] = 0;
+    }
+  }
+}
+
 static void ag_drm_free_ctx(void) {
   int i;
   for (i = 0; i < 2; i++) {
@@ -836,69 +1794,23 @@ static void ag_drm_free_ctx(void) {
     /* Restore parent recovery's scanout FB & planes BEFORE RMFB, otherwise
      * RMFB unbinds the active plane + CRTC and breaks recovery's Atomic commits.
      */
-    if (ag_drm.use_atomic && ag_drm.prim_plane.saved_fb_id != 0) {
-      uint32_t saved_fb = (uint32_t) ag_drm.prim_plane.saved_fb_id;
-      unsigned char s_geom  = (ag_drm.atomic_mode <= 2) ? 1 : 0;
-      unsigned char s_crtc  = (ag_drm.atomic_mode == 0) ? 1 : 0;
-      unsigned char s_extra = (ag_drm.atomic_mode <= 1) ? 1 : 0;
-      uint32_t      s_flags = (ag_drm.atomic_mode == 0) ? DRM_MODE_ATOMIC_ALLOW_MODESET : 0;
-      if (ag_drm_atomic_commit_internal(saved_fb, s_geom, s_crtc, s_extra, 1, s_flags) != 0) {
-        fprintf(stdout, "aroma/w: DRM restore atomic commit (amode=%u) failed (errno=%d: %s)\n",
-                ag_drm.atomic_mode, errno, strerror(errno));
-        if (ag_drm_atomic_commit_internal(saved_fb, 1, 0, 1, 1, 0) != 0 &&
-            ag_drm_atomic_commit_internal(saved_fb, 1, 1, 1, 1, DRM_MODE_ATOMIC_ALLOW_MODESET) != 0 &&
-            ag_drm_atomic_commit_internal(saved_fb, 0, 0, 0, 1, 0) != 0) {
-          fprintf(stdout, "aroma/w: DRM restore atomic commit failed (errno=%d: %s)\n",
-                  errno, strerror(errno));
-        }
-      }
-    }
-    else if (ag_drm.has_saved_crtc && ag_drm.is_master && ag_drm.saved_crtc.fb_id != 0) {
-      ag_drm.saved_crtc.set_connectors_ptr = (uint64_t)(uintptr_t) &ag_drm.conn_id;
-      ag_drm.saved_crtc.count_connectors   = 1;
-      ag_drm_ioctl(ag_drm.fd, DRM_IOCTL_MODE_SETCRTC, &ag_drm.saved_crtc);
-    }
-
-    if (ag_drm.mode_blob_id != 0) {
-      struct drm_mode_destroy_blob db;
-      memset(&db, 0, sizeof(db));
-      db.blob_id = ag_drm.mode_blob_id;
-      ag_drm_ioctl(ag_drm.fd, DRM_IOCTL_MODE_DESTROYPROPBLOB, &db);
-      ag_drm.mode_blob_id = 0;
-    }
-    for (i = 0; i < 2; i++) {
-      if (ag_drm.fb_ids[i] != 0) {
-        uint32_t fb_id = ag_drm.fb_ids[i];
-        ag_drm_ioctl(ag_drm.fd, DRM_IOCTL_MODE_RMFB, &fb_id);
-        ag_drm.fb_ids[i] = 0;
-      }
-      if (ag_drm.handles[i] != 0) {
-        struct drm_mode_destroy_dumb dreq;
-        memset(&dreq, 0, sizeof(dreq));
-        dreq.handle = ag_drm.handles[i];
-        ag_drm_ioctl(ag_drm.fd, DRM_IOCTL_MODE_DESTROY_DUMB, &dreq);
-        ag_drm.handles[i] = 0;
-      }
-    }
-    if (!ag_drm.inherited_fd) {
-      if (ag_drm.is_master) {
-        ag_drm_ioctl(ag_drm.fd, DRM_IOCTL_DROP_MASTER, NULL);
-      }
-      close(ag_drm.fd);
-    }
-    ag_drm.is_master = 0;
-    ag_drm.fd = -1;
+    ag_drm_restore_scanout(1);
+    ag_drm_release_handles();
+    ag_drm_drop_and_close_fd();
+    ag_drm_restore_owner_master(0);
   }
-  memset(&ag_drm, 0, sizeof(ag_drm));
-  ag_drm.fd = -1;
+  ag_drm_reset_ctx();
 }
 
 static unsigned char ag_drm_setup_card(int fd, unsigned char inherited) {
   if (!inherited) {
     if (ag_drm_ioctl(fd, DRM_IOCTL_SET_MASTER, NULL) != 0) {
-      fprintf(stdout, "aroma/w: DRM_IOCTL_SET_MASTER failed (errno=%d: %s)\n",
-              errno, strerror(errno));
-      return 0;
+      int set_err = errno;
+      if (!ag_drm_acquire_master(fd, ag_drm_card_path)) {
+        fprintf(stdout, "aroma/w: DRM_IOCTL_SET_MASTER failed (errno=%d: %s)\n",
+                set_err, strerror(set_err));
+        return 0;
+      }
     }
   }
   ag_drm.is_master = 1;
@@ -1137,7 +2049,7 @@ unsigned char ag_drm_init(int * out_w, int * out_h, int * out_pitch, unsigned ch
   if (inh_fd >= 0) {
     fprintf(stdout, "aroma/s: DRM: Found inherited fd=%d (%s)\n", inh_fd, path);
     snprintf(ag_drm_card_path, sizeof(ag_drm_card_path), "%s", path);
-    memset(&ag_drm, 0, sizeof(ag_drm));
+    ag_drm_reset_ctx();
     ag_drm.fd           = inh_fd;
     ag_drm.inherited_fd = 1;
     if (ag_drm_setup_card(inh_fd, 1)) {
@@ -1165,7 +2077,7 @@ unsigned char ag_drm_init(int * out_w, int * out_h, int * out_pitch, unsigned ch
       continue;
     }
     snprintf(ag_drm_card_path, sizeof(ag_drm_card_path), "%s", path);
-    memset(&ag_drm, 0, sizeof(ag_drm));
+    ag_drm_reset_ctx();
     ag_drm.fd           = fd;
     ag_drm.inherited_fd = 0;
     if (ag_drm_setup_card(fd, 0)) {
@@ -1434,6 +2346,15 @@ void ag_drm_flush(void) {
     }
   }
   pthread_mutex_unlock(&ag_drm_lock);
+}
+
+void ag_drm_emergency_close(void) {
+  if (ag_drm.fd >= 0) {
+    ag_drm_restore_scanout(0);
+    ag_drm_release_handles();
+    ag_drm_drop_and_close_fd();
+  }
+  ag_drm_restore_owner_master(1);
 }
 
 void ag_drm_close(void) {
