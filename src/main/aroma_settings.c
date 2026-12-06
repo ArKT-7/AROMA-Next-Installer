@@ -25,11 +25,12 @@ static int  g_touch_rot    = 0;   /* 0, 90, 180, 270 */
 static int  g_ui_scale     = 100; /* 100 = Balanced Auto Default */
 static int  g_font_scale   = 100; /* 100 = Balanced Auto Default */
 
-/* Backlight sysfs cache */
+/* Backlight sysfs cache + Android DisplayManager override cache */
 static byte g_bl_probed    = 0;
 static byte g_bl_avail     = 0;
 static char g_bl_path[256] = {0};
 static int  g_bl_max       = 255;
+static int  g_bl_and_pct   = -1;
 
 /* --------------------------------------------------------------------------
  * Persistent Configuration (.aroma-next.conf)
@@ -307,11 +308,15 @@ static void ani_brightness_probe(void) {
 }
 
 byte ani_brightness_available(void) {
+  if (ag_android_is_active()) return 1;
   ani_brightness_probe();
   return g_bl_avail;
 }
 
 int ani_brightness_get_pct(void) {
+  if (ag_android_is_active() && g_bl_and_pct >= 5) {
+    return g_bl_and_pct;
+  }
   ani_brightness_probe();
   if (!g_bl_avail || g_bl_max <= 0) return 50;
   int cur = read_int_file(g_bl_path, g_bl_max / 2);
@@ -322,10 +327,18 @@ int ani_brightness_get_pct(void) {
 }
 
 byte ani_brightness_set_pct(int pct) {
-  ani_brightness_probe();
-  if (!g_bl_avail || g_bl_max <= 0) return 0;
   if (pct < 5)   pct = 5;    /* 5% minimum OLED protection */
   if (pct > 100) pct = 100;
+
+  /* In booted Android (BOOTMODE=1), route through IDisplayManager.setTemporaryBrightness
+   * so Android's Adaptive Brightness (DisplayPowerController) never overwrites our slider! */
+  if (ag_android_is_active()) {
+    g_bl_and_pct = pct;
+    return ag_android_set_brightness(pct);
+  }
+
+  ani_brightness_probe();
+  if (!g_bl_avail || g_bl_max <= 0) return 0;
   int raw = (pct * g_bl_max + 50) / 100;
   int floor_raw = (g_bl_max * 5 + 99) / 100;
   if (floor_raw < 1) floor_raw = 1;

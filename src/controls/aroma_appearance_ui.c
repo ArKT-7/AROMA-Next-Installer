@@ -814,7 +814,10 @@ byte aw_themes_submenu(AWINDOWP parent) {
     acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_snd,    0, 22);
     acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_rot,    0, 23);
     ACONTROLP backbtn = acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, "Done", 0, 5);
-    aw_show_ex(hWin, 1, winY - 1, backbtn);
+    int shX = (winX > 2) ? (winX - 2) : 0;
+    int shY = (winY > 2) ? (winY - 2) : 0;
+    int shW = (shX + winW + 4 <= agw()) ? (winW + 4) : (agw() - shX);
+    aw_show_ex2(hWin, 1, shX, shY, shW, agh() - shY, backbtn);
 
     byte ondispatch = 1;
     byte pick = 0;
@@ -935,7 +938,10 @@ byte aw_showmenu(AWINDOWP parent) {
   acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, "Exit", 0, 14);
   ACONTROLP backbtn = acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, acfg_var.text_back, 0, 5);
   /* Focus Back button subtly instead of screaming highlight on About */
-  aw_show_ex(hWin, 1, winY - 1, backbtn);
+  int mshX = (winX > 2) ? (winX - 2) : 0;
+  int mshY = (winY > 2) ? (winY - 2) : 0;
+  int mshW = (mshX + winW + 4 <= agw()) ? (winW + 4) : (agw() - mshX);
+  aw_show_ex2(hWin, 1, mshX, mshY, mshW, agh() - mshY, backbtn);
   byte ondispatch = 1;
   byte res        = 0;
   

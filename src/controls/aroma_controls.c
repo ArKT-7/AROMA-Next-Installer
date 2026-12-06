@@ -474,8 +474,11 @@ void aw_show_ex2(AWINDOWP win, byte anitype, int x, int pos, int w, int h, ACONT
       ag_sync();
     }
     else if (anitype == 1) {
-      //-- Bottom Top (Smooth time-based VSYNC slide)
+      //-- Bottom Top (Smooth time-based VSYNC slide, clipped to sheet X/W so landscape side gutters stay crisp)
       aw_redraw_ex(win, 0);
+      if (pos < 0) pos = 0;
+      int sx = (x > 0 && x < agw()) ? x : 0;
+      int sw = (w > 0 && sx + w <= agw()) ? w : (agw() - sx);
       int drawh = agh() - pos;
       long long t0 = aw_now_us();
       const long long dur_us = 180000LL;
@@ -491,7 +494,7 @@ void aw_show_ex2(AWINDOWP win, byte anitype, int x, int pos, int w, int h, ACONT
         if (off < 1) off = 1;
         if (off >= drawh) break;
         if (off != last_off) {
-          ag_draw_ex(NULL, &win->c, 0, agh() - off, 0, pos, agw(), drawh);
+          ag_draw_ex(NULL, &win->c, sx, agh() - off, sx, pos, sw, drawh);
           ag_sync();
           last_off = off;
         }

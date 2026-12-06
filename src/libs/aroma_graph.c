@@ -56,6 +56,8 @@ static CANVAS                          ag_c;              //-- FrameBuffer Main 
 /* Previous-frame dirty rect for double-buffered DRM/Android backbuffer coherence */
 static int                             ag_prev_dx1 = 0, ag_prev_dy1 = 0, ag_prev_dx2 = 0, ag_prev_dy2 = 0;
 static byte                            ag_prev_dirty = 0;
+static int                             ag_force_full_frames = 0;
+static pthread_mutex_t                 ag_sync_mutex = PTHREAD_MUTEX_INITIALIZER;
 static CANVAS                          ag_recovery;    //-- Saved Recovery Screen
 static struct fb_fix_screeninfo        ag_fbf;         //-- FrameBuffer Info
 static struct fb_var_screeninfo        ag_fbv;
@@ -1262,40 +1264,64 @@ static void ag32canvas_to_fb_rect(const color * src, int rx1, int ry1, int rx2, 
     return;
   }
 
-  /* Full-screen rotated dirty-rect blit (90 / 180 / 270 deg clockwise) */
+  /* Full-screen rotated dirty-rect blit (90 / 180 / 270 deg clockwise)
+   * Uses 32x32 cache tiles for 90/270 deg so vertical framebuffer writes stay in L1/L2 cache. */
   int lx, ly;
   if (ag_rot == 90) {
-    for (ly = ry1; ly < ry2; ly++) {
-      const color * srow = src + (ly * lw);
-      int px = pw - 1 - ly;
-      byte * dcol = dst + (px * agclp);
-      for (lx = rx1; lx < rx2; lx++) {
-        color c = srow[lx];
-        *((dword *) (dcol + (lx * stride))) =
-          (((dword) ag_r(c)) << rsh) | (((dword) ag_g(c)) << gsh) | (((dword) ag_b(c)) << bsh) | alpha_mask;
+    int ty, tx;
+    for (ty = ry1; ty < ry2; ty += 32) {
+      int ty_end = (ty + 32 < ry2) ? (ty + 32) : ry2;
+      for (tx = rx1; tx < rx2; tx += 32) {
+        int tx_end = (tx + 32 < rx2) ? (tx + 32) : rx2;
+        for (ly = ty; ly < ty_end; ly++) {
+          const color * srow = src + (ly * lw);
+          int px = pw - 1 - ly;
+          if (px < 0 || px >= pw) continue;
+          byte * dcol = dst + (px * agclp);
+          for (lx = tx; lx < tx_end; lx++) {
+            if (lx < 0 || lx >= ph) continue;
+            color c = srow[lx];
+            *((dword *) (dcol + (lx * stride))) =
+              (((dword) ag_r(c)) << rsh) | (((dword) ag_g(c)) << gsh) | (((dword) ag_b(c)) << bsh) | alpha_mask;
+          }
+        }
       }
     }
   }
   else if (ag_rot == 180) {
     for (ly = ry1; ly < ry2; ly++) {
       const color * srow = src + (ly * lw);
-      byte * drow = dst + ((ph - 1 - ly) * stride);
+      int py = ph - 1 - ly;
+      if (py < 0 || py >= ph) continue;
+      byte * drow = dst + (py * stride);
       for (lx = rx1; lx < rx2; lx++) {
+        int px = pw - 1 - lx;
+        if (px < 0 || px >= pw) continue;
         color c = srow[lx];
-        *((dword *) (drow + ((pw - 1 - lx) * agclp))) =
+        *((dword *) (drow + (px * agclp))) =
           (((dword) ag_r(c)) << rsh) | (((dword) ag_g(c)) << gsh) | (((dword) ag_b(c)) << bsh) | alpha_mask;
       }
     }
   }
   else { /* 270 deg clockwise */
-    for (ly = ry1; ly < ry2; ly++) {
-      const color * srow = src + (ly * lw);
-      int px = ly;
-      byte * dcol = dst + (px * agclp);
-      for (lx = rx1; lx < rx2; lx++) {
-        color c = srow[lx];
-        *((dword *) (dcol + ((ph - 1 - lx) * stride))) =
-          (((dword) ag_r(c)) << rsh) | (((dword) ag_g(c)) << gsh) | (((dword) ag_b(c)) << bsh) | alpha_mask;
+    int ty, tx;
+    for (ty = ry1; ty < ry2; ty += 32) {
+      int ty_end = (ty + 32 < ry2) ? (ty + 32) : ry2;
+      for (tx = rx1; tx < rx2; tx += 32) {
+        int tx_end = (tx + 32 < rx2) ? (tx + 32) : rx2;
+        for (ly = ty; ly < ty_end; ly++) {
+          const color * srow = src + (ly * lw);
+          int px = ly;
+          if (px < 0 || px >= pw) continue;
+          byte * dcol = dst + (px * agclp);
+          for (lx = tx; lx < tx_end; lx++) {
+            int py = ph - 1 - lx;
+            if (py < 0 || py >= ph) continue;
+            color c = srow[lx];
+            *((dword *) (dcol + (py * stride))) =
+              (((dword) ag_r(c)) << rsh) | (((dword) ag_g(c)) << gsh) | (((dword) ag_b(c)) << bsh) | alpha_mask;
+          }
+        }
       }
     }
   }
@@ -1406,7 +1432,7 @@ static void ag_flush_backend(void) {
   }
 }
 
-void ag_refreshrate() {
+static void ag_refreshrate_locked(void) {
   //-- Copy Data
   if (ag_32 == 1) {
     if (ag_isbusy == 0) {
@@ -1453,33 +1479,52 @@ void ag_refreshrate() {
   ag_flush_backend();
 }
 
+void ag_refreshrate() {
+  pthread_mutex_lock(&ag_sync_mutex);
+  ag_refreshrate_locked();
+  pthread_mutex_unlock(&ag_sync_mutex);
+}
+
 byte ag_sync_locked = 0;
-//-- Sync Display (Dirty-Rect Coherent + NEON SIMD)
+//-- Sync Display (Dirty-Rect Coherent + NEON SIMD + Mutex-Safe Rotation)
 void ag_sync() {
   //-- Always On Footer
   ag_isbusy = 0;
   
   if (!ag_sync_locked) {
+    pthread_mutex_lock(&ag_sync_mutex);
     ag_refreshlock = 1;
     
     if (ag_32 == 1) {
       int lw = agw();
       int lh = agh();
-      int cx1 = ag_c.dirty ? ag_c.dirty_x1 : 0;
-      int cy1 = ag_c.dirty ? ag_c.dirty_y1 : 0;
-      int cx2 = ag_c.dirty ? ag_c.dirty_x2 : lw;
-      int cy2 = ag_c.dirty ? ag_c.dirty_y2 : lh;
+      int force_full = (ag_force_full_frames > 0);
+      if (force_full) {
+        ag_force_full_frames--;
+      }
+      int cx1 = (!force_full && ag_c.dirty) ? ag_c.dirty_x1 : 0;
+      int cy1 = (!force_full && ag_c.dirty) ? ag_c.dirty_y1 : 0;
+      int cx2 = (!force_full && ag_c.dirty) ? ag_c.dirty_x2 : lw;
+      int cy2 = (!force_full && ag_c.dirty) ? ag_c.dirty_y2 : lh;
+      if (cx1 < 0) cx1 = 0;
+      if (cy1 < 0) cy1 = 0;
+      if (cx2 > lw) cx2 = lw;
+      if (cy2 > lh) cy2 = lh;
 
       /* Union with previous frame's dirty rect so double-buffered DRM/Android
        * backbuffers never retain stale pixels across buffer swaps.
        */
       int bx1 = cx1, by1 = cy1, bx2 = cx2, by2 = cy2;
-      if (ag_prev_dirty) {
+      if (!force_full && ag_prev_dirty) {
         if (ag_prev_dx1 < bx1) bx1 = ag_prev_dx1;
         if (ag_prev_dy1 < by1) by1 = ag_prev_dy1;
         if (ag_prev_dx2 > bx2) bx2 = ag_prev_dx2;
         if (ag_prev_dy2 > by2) by2 = ag_prev_dy2;
       }
+      if (bx1 < 0) bx1 = 0;
+      if (by1 < 0) by1 = 0;
+      if (bx2 > lw) bx2 = lw;
+      if (by2 > lh) by2 = lh;
       if (ag_caret[2] > 0) {
         int crw = (int) ceil(((float) agdp()) / 2.0f) + 2;
         if (ag_caret[0] < bx1) bx1 = ag_caret[0];
@@ -1494,10 +1539,7 @@ void ag_sync() {
 
       /* Update ag_prev32 only for the newly-dirtied region */
       if (ag_prev32 != NULL && ag_c.data != NULL) {
-        int ux1 = (cx1 < 0) ? 0 : cx1;
-        int uy1 = (cy1 < 0) ? 0 : cy1;
-        int ux2 = (cx2 > lw) ? lw : cx2;
-        int uy2 = (cy2 > lh) ? lh : cy2;
+        int ux1 = cx1, uy1 = cy1, ux2 = cx2, uy2 = cy2;
         if (ux1 == 0 && uy1 == 0 && ux2 == lw && uy2 == lh) {
           memcpy(ag_prev32, ag_c.data, (size_t) ag_c.sz);
         }
@@ -1515,7 +1557,7 @@ void ag_sync() {
       ag_prev_dy1   = cy1;
       ag_prev_dx2   = cx2;
       ag_prev_dy2   = cy2;
-      ag_prev_dirty = 1;
+      ag_prev_dirty = force_full ? 0 : 1;
       ag_clear_dirty(&ag_c);
     }
     else {
@@ -1525,10 +1567,11 @@ void ag_sync() {
         memcpy(ag_prev32, ag_c.data, (size_t) ag_c.sz);
       }
       ag_clear_dirty(&ag_c);
-      ag_refreshrate();
+      ag_refreshrate_locked();
     }
     
     ag_refreshlock = 0;
+    pthread_mutex_unlock(&ag_sync_mutex);
   }
 }
 void ag_sync_force() {
@@ -1820,6 +1863,8 @@ void ag_set_rotation(int deg) {
   if (deg != 0 && deg != 90 && deg != 180 && deg != 270) deg = 0;
   if (deg == ag_rot) return;
 
+  ag_sync_locked = 0;
+  pthread_mutex_lock(&ag_sync_mutex);
   ag_refreshlock = 1;
   ag_isbusy = 0;
   ag_caret[2] = 0;
@@ -1830,11 +1875,19 @@ void ag_set_rotation(int deg) {
     ag_neon_fill32(ag_c.data, AG_COLOR_BLACK, ag_c.w * ag_c.h);
     ag_mark_dirty_all(&ag_c);
     ag_prev_dirty = 0;
+    ag_force_full_frames = 2;
     if (ag_prev32 != NULL) {
       ag_neon_fill32(ag_prev32, AG_COLOR_BLACK, ag_c.w * ag_c.h);
     }
+    if (ag_32 == 1) {
+      byte * fb = ag_target_fb32();
+      if (fb != NULL && ag_fbsz > 0) {
+        memset(fb, 0, (size_t) ag_fbsz);
+      }
+    }
   }
   ag_refreshlock = 0;
+  pthread_mutex_unlock(&ag_sync_mutex);
 }
 
 //-- Logical Width (rotation-aware)

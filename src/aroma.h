@@ -1118,6 +1118,7 @@ void ag_android_flush(void);
 unsigned char ag_android_play_pcm(const short * pcm, unsigned int frames,
                                   unsigned int rate, unsigned int channels);
 void ag_android_keep_awake(void);
+unsigned char ag_android_set_brightness(int pct);
 void ag_android_emergency_close(void);
 void ag_drm_emergency_close(void);
 void a_emergency_resume_ancestors(void);

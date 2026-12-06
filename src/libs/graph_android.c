@@ -520,6 +520,24 @@ void ag_android_keep_awake(void) {
   pthread_mutex_unlock(&g_and_lock);
 }
 
+unsigned char ag_android_set_brightness(int pct) {
+  if (!g_and_alive) return 0;
+  if (pct < 5) pct = 5;
+  if (pct > 100) pct = 100;
+  unsigned char msg[2] = { 'B', (unsigned char) pct };
+  pthread_mutex_lock(&g_and_lock);
+  if (!g_and_alive || g_and_to < 0) {
+    pthread_mutex_unlock(&g_and_lock);
+    return 0;
+  }
+  int ok = (ag_and_write_all(g_and_to, msg, sizeof(msg)) == 0);
+  if (!ok) {
+    g_and_alive = 0;
+  }
+  pthread_mutex_unlock(&g_and_lock);
+  return ok ? 1 : 0;
+}
+
 void ag_android_close(void) {
   pthread_mutex_lock(&g_and_lock);
   ag_and_cleanup_unlocked();

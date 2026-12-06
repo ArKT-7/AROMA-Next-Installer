@@ -41,6 +41,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *     'A' (0x41) -> uint32_le rate, uint32_le channels, uint32_le byteLen, byte[byteLen] PCM S16LE
  *                   plays asynchronously via Android AudioTrack (speakers / active audio route)
  *     'W' (0x57) -> poke IPowerManager.userActivity so screen stays awake during interaction
+ *     'B' (0x42) -> uint8 pct (5..100): set IDisplayManager temporary brightness override
  *     'Q' (0x51) or EOF -> tear down SurfaceControl and exit cleanly
  */
 public final class AniBridge {
@@ -51,6 +52,10 @@ public final class AniBridge {
     private static Object sPowerManager;
     private static Method sUserActivity4;
     private static Method sUserActivity3;
+    private static Object sDisplayManager;
+    private static Method sSetTempBright2;
+    private static Method sSetTempBright1;
+    private static volatile float sOverrideBrightness = Float.NaN;
     private static IBinder sWakeLockToken;
     private static volatile boolean sWakeLockHeld = false;
     private static volatile boolean sRunning = true;
@@ -83,6 +88,42 @@ public final class AniBridge {
                         "userActivity", long.class, int.class, int.class);
             } catch (Throwable ignored) {}
         } catch (Throwable ignored) {}
+    }
+
+    private static void initDisplayManager() {
+        try {
+            Class<?> smCls = Class.forName("android.os.ServiceManager");
+            IBinder binder = (IBinder) smCls.getMethod("getService", String.class).invoke(null, "display");
+            if (binder == null) return;
+            Class<?> stubCls = Class.forName("android.hardware.display.IDisplayManager$Stub");
+            sDisplayManager = stubCls.getMethod("asInterface", IBinder.class).invoke(null, binder);
+            if (sDisplayManager == null) return;
+            try {
+                sSetTempBright2 = sDisplayManager.getClass().getMethod(
+                        "setTemporaryBrightness", int.class, float.class);
+            } catch (Throwable ignored) {}
+            try {
+                sSetTempBright1 = sDisplayManager.getClass().getMethod(
+                        "setTemporaryBrightness", float.class);
+            } catch (Throwable ignored) {}
+        } catch (Throwable ignored) {}
+    }
+
+    private static synchronized void applyTemporaryBrightness(float brightness) {
+        if (sDisplayManager == null) return;
+        try {
+            if (sSetTempBright2 != null) {
+                sSetTempBright2.invoke(sDisplayManager, Display.DEFAULT_DISPLAY, brightness);
+                if (DEBUG) System.err.println("AniBridge setTemporaryBrightness(id, " + brightness + ")");
+                return;
+            }
+            if (sSetTempBright1 != null) {
+                sSetTempBright1.invoke(sDisplayManager, brightness);
+                if (DEBUG) System.err.println("AniBridge setTemporaryBrightness(" + brightness + ")");
+            }
+        } catch (Throwable t) {
+            if (DEBUG) System.err.println("AniBridge setTemporaryBrightness failed: " + t);
+        }
     }
 
     private static void acquireKeepScreenOnWakeLock() {
@@ -292,6 +333,7 @@ public final class AniBridge {
         try {
             Looper.prepareMainLooper();
             initPowerManager();
+            initDisplayManager();
             if (!isScreenInteractive()) {
                 System.out.println("ERR SCREEN_OFF");
                 System.out.flush();
@@ -353,7 +395,13 @@ public final class AniBridge {
                     if (!sRunning) break;
                     boolean interactive = isScreenInteractive();
                     if (interactive) {
-                        pokeUserActivity();
+                        if (!sWakeLockHeld) {
+                            pokeUserActivity();
+                        }
+                        float ov = sOverrideBrightness;
+                        if (!Float.isNaN(ov)) {
+                            applyTemporaryBrightness(ov);
+                        }
                         if (!overlayVisible[0]) {
                             try {
                                 new SurfaceControl.Transaction().setVisibility(scRef, true).apply();
@@ -419,6 +467,14 @@ public final class AniBridge {
                     playPcmAsync(pcm, rate, ch);
                 } else if (cmd == 'W') {
                     pokeUserActivity();
+                } else if (cmd == 'B') {
+                    int pct = in.read();
+                    if (pct < 0) break;
+                    if (pct < 5) pct = 5;
+                    if (pct > 100) pct = 100;
+                    float b = pct / 100.0f;
+                    sOverrideBrightness = b;
+                    applyTemporaryBrightness(b);
                 }
             }
         } catch (Throwable t) {
@@ -427,6 +483,10 @@ public final class AniBridge {
             } catch (Throwable ignored) {}
         } finally {
             sRunning = false;
+            if (!Float.isNaN(sOverrideBrightness)) {
+                sOverrideBrightness = Float.NaN;
+                applyTemporaryBrightness(Float.NaN);
+            }
             releaseKeepScreenOnWakeLock();
             try { sAudioPool.shutdownNow(); } catch (Throwable ignored) {}
             if (surface != null) {
