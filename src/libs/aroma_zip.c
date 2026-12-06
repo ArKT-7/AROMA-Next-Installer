@@ -22,6 +22,7 @@
  */
 
 #include <pthread.h>
+#include <sys/stat.h>
 #include "../../libs/minzip/Zip.h"
 #include "../aroma.h"
 

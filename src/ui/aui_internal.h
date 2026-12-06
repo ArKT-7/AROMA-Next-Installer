@@ -1,6 +1,7 @@
 #ifndef __AUI_INTERNAL_H__
 #define __AUI_INTERNAL_H__
 
+#include <ctype.h>
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>

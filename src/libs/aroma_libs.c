@@ -21,6 +21,8 @@
  *
  */
 
+#include <ctype.h>
+#include <time.h>
 #include <sys/times.h>
 #include <sys/vfs.h>
 #include <dirent.h>
