@@ -30,6 +30,13 @@ jobs:
             src/libs/ani_wizard_eval.c \
             -o /tmp/test_wizard_json
           /tmp/test_wizard_json
+          gcc -std=c11 -Wall -Wextra -Werror -D_AROMA_NODEBUG \
+            tests/test_edify.c \
+            src/edify/expr.c \
+            src/edify/parser.c \
+            src/libs/aroma_memory.c \
+            -o /tmp/test_edify
+          /tmp/test_edify
           python3 build.py --check-config \
             docs/examples/ani-wizard.json \
             assets/META-INF/com/google/android/aroma-config \

@@ -271,7 +271,6 @@ CORE_SRCS = [
     "libs/freetype/truetype/truetype.c",
     # edify
     "src/edify/expr.c",
-    "src/edify/lex.yy.c",
     "src/edify/parser.c",
     # controls
     "src/controls/aroma_controls.c",

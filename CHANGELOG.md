@@ -23,8 +23,15 @@ All notable changes in **AROMA-Next-Installer** are documented per release below
 - **Native Declarative Wizard Runtime (`src/ui/aui_wizard.c`, `src/main/aroma_ui.c`, `docs/examples/ani-wizard.json`):**
   - Automatically runs when `META-INF/com/google/android/ani-wizard.json` (or `aroma/ani-wizard.json`) is present in a ZIP — or callable from existing Edify scripts via `wizard("path/in/zip.json")` — while keeping classic 2013–2026 `aroma-config` scripts **100% untouched and backwards compatible**.
   - Supports `welcome`/`viewbox`, `textbox`/`agreebox`, `selectbox`/`radio`, `checkbox`, `menubox` (with `jump_to`), `slider`, `input`/`inputbox`, `summary`, `confirm`, `alert`, `filemanager`, `install`, and `reboot` pages, top-level shell `probes[]`, stack-based Back navigation, live 3-dot Appearance redraws, and automatic `BOOTMODE=1` Volume-Key rendering.
-- **Host Unit Test Suite & JSONC Schema Linter (`tests/test_wizard_json.c`, `build.py`, `.github/workflows/build.yml`):**
-  - Added strict `-std=c11 -Wall -Wextra -Werror` host C unit tests and `python build.py --check-config *.json` validation running automatically in GitHub Actions CI.
+- **Host Unit Test Suite & JSONC Schema Linter (`tests/test_wizard_json.c`, `tests/test_edify.c`, `build.py`, `.github/workflows/build.yml`):**
+  - Added strict `-std=c11 -Wall -Wextra -Werror` host C unit tests for both the Declarative Wizard engine and the modernized Edify parser/memory wrappers, plus `python build.py --check-config *.json` validation running automatically in GitHub Actions CI.
+
+### 🛡️ Modernized Edify Engine & Memory Layer (`src/edify/`, `src/aroma_mem.h`, `src/libs/aroma_memory.c`)
+- **Handwritten Zero-Overflow Edify Lexer & Recursive-Descent Parser (`src/edify/parser.c`, `src/edify/expr.c`):**
+  - Replaced 104 KB of 2009 GNU Flex/Bison generated code (`lex.yy.c` + `parser.c`) with a clean, reentrant ~380-line C11 parser.
+  - Eliminated the 2009 **1024-byte `string_buffer[MAX_STRING_LEN]` buffer overflow** (now dynamically grows up to 256 KB), added recursive AST cleanup (`FreeExpr()` in `aui_start()`, `include()`, `eval()`), guarded `argc` & bounds on all built-in operators, optimized `ConcatFn` to single-pass `memcpy`, and reset `line:col` counters cleanly on every nested `include()`/`eval()`.
+- **Strict-Aliasing-Safe `aroma_mem.h` & Overflow-Checked `aroma_memory.c`:**
+  - Replaced UB `#define free(x) aroma_free((void **)&x)` with a strict-aliasing-safe NULL-fast-path macro (`aroma_free_raw` + pointer clear), added integer-overflow-checked `aroma_calloc`, fixed OOM handling in `aroma_realloc`, replaced magic signal `18` with `SIGCONT`, and replaced the 2011 `/tmp/aroma-memory/<hex>` file-per-malloc debug tracker with a mutex-guarded in-memory hash table.
 
 ### 🧱 Modular Codebase Refactoring
 - Broke up the three legacy monoliths (`aroma_ui.c` 170 KB, `aroma_controls.c` 99 KB, `aroma_filemanager.c` 95 KB) into clean, focused modules with zero behavioral regressions:

@@ -238,6 +238,7 @@ byte aui_start() {
   }
   
   //-- CLEANUP & ERROR HANDLER
+  FreeExpr(root);
   if (result == NULL) {
     byte res = 0;
     

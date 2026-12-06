@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2009 The Android Open Source Project
+ * Copyright (C) 2026 Miustone (AROMA-Next-Installer)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,39 +20,48 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
+#ifndef _WIN32
 #include <unistd.h>
+#else
+static unsigned int sleep(unsigned int s) { (void) s; return 0; }
+#endif
 
 #include "expr.h"
 
-
-// Functions should:
-//
-//    - return a malloc()'d string
-//    - if Evaluate() on any argument returns NULL, return NULL.
+static char * edify_strdup(const char * s) {
+  if (!s) s = "";
+  size_t n = strlen(s) + 1;
+  char * p = (char *) malloc(n);
+  if (p) memcpy(p, s, n);
+  return p;
+}
 
 int BooleanString(const char * s) {
-  return s[0] != '\0';
+  return (s != NULL && s[0] != '\0');
 }
 
 char * Evaluate(State * state, Expr * expr) {
+  if (!expr || !expr->fn) {
+    return NULL;
+  }
   Value * v = expr->fn(expr->name, state, expr->argc, expr->argv);
-  
   if (v == NULL) {
     return NULL;
   }
-  
   if (v->type != VAL_STRING) {
     ErrorAbort(state, "expecting string, got value type %d", v->type);
     FreeValue(v);
     return NULL;
   }
-  
   char * result = v->data;
   free(v);
   return result;
 }
 
 Value * EvaluateValue(State * state, Expr * expr) {
+  if (!expr || !expr->fn) {
+    return NULL;
+  }
   return expr->fn(expr->name, state, expr->argc, expr->argv);
 }
 
@@ -59,10 +69,13 @@ Value * StringValue(char * str) {
   if (str == NULL) {
     return NULL;
   }
-  
-  Value * v = malloc(sizeof(Value));
+  Value * v = (Value *) malloc(sizeof(Value));
+  if (!v) {
+    free(str);
+    return NULL;
+  }
   v->type = VAL_STRING;
-  v->size = strlen(str);
+  v->size = (ssize_t) strlen(str);
   v->data = str;
   return v;
 }
@@ -71,398 +84,420 @@ void FreeValue(Value * v) {
   if (v == NULL) {
     return;
   }
-  
   free(v->data);
   free(v);
 }
 
+void FreeExpr(Expr * expr) {
+  if (expr == NULL) {
+    return;
+  }
+  for (int i = 0; i < expr->argc; ++i) {
+    FreeExpr(expr->argv[i]);
+  }
+  free(expr->argv);
+  if (expr->name_owned) {
+    free(expr->name);
+  }
+  free(expr);
+}
+
 Value * ConcatFn(const char * name, State * state, int argc, Expr * argv[]) {
-  if (argc == 0) {
-    return StringValue(strdup(""));
+  (void) name;
+  if (argc <= 0) {
+    return StringValue(edify_strdup(""));
   }
-  
-  char ** strings = malloc(argc * sizeof(char *));
-  int i;
-  
-  for (i = 0; i < argc; ++i) {
-    strings[i] = NULL;
+
+  char ** strings = (char **) calloc((size_t) argc, sizeof(char *));
+  size_t * lens   = (size_t *) calloc((size_t) argc, sizeof(size_t));
+  if (!strings || !lens) {
+    free(strings);
+    free(lens);
+    return ErrorAbort(state, "concat: out of memory");
   }
-  
+
   char * result = NULL;
-  int length = 0;
-  
-  for (i = 0; i < argc; ++i) {
+  size_t total_len = 0;
+
+  for (int i = 0; i < argc; ++i) {
     strings[i] = Evaluate(state, argv[i]);
-    
     if (strings[i] == NULL) {
       goto done;
     }
-    
-    length += strlen(strings[i]);
+    lens[i] = strlen(strings[i]);
+    total_len += lens[i];
   }
-  
-  result = malloc(length + 1);
-  int p = 0;
-  
-  for (i = 0; i < argc; ++i) {
-    strcpy(result + p, strings[i]);
-    p += strlen(strings[i]);
-  }
-  
-  result[p] = '\0';
-done:
 
-  for (i = 0; i < argc; ++i) {
+  result = (char *) malloc(total_len + 1);
+  if (!result) {
+    ErrorAbort(state, "concat: out of memory");
+    goto done;
+  }
+
+  size_t p = 0;
+  for (int i = 0; i < argc; ++i) {
+    if (lens[i] > 0) {
+      memcpy(result + p, strings[i], lens[i]);
+      p += lens[i];
+    }
+  }
+  result[p] = '\0';
+
+done:
+  for (int i = 0; i < argc; ++i) {
     free(strings[i]);
   }
-  
   free(strings);
+  free(lens);
   return StringValue(result);
 }
 
 Value * IfElseFn(const char * name, State * state, int argc, Expr * argv[]) {
+  (void) name;
   if (argc != 2 && argc != 3) {
-    free(state->errmsg);
-    state->errmsg = strdup("ifelse expects 2 or 3 arguments");
-    return NULL;
+    return ErrorAbort(state, "ifelse expects 2 or 3 arguments, got %d", argc);
   }
-  
+
   char * cond = Evaluate(state, argv[0]);
-  
   if (cond == NULL) {
     return NULL;
   }
-  
-  if (BooleanString(cond) == true) {
+
+  if (BooleanString(cond)) {
     free(cond);
     return EvaluateValue(state, argv[1]);
   }
-  else {
-    if (argc == 3) {
-      free(cond);
-      return EvaluateValue(state, argv[2]);
-    }
-    else {
-      return StringValue(cond);
-    }
+  if (argc == 3) {
+    free(cond);
+    return EvaluateValue(state, argv[2]);
   }
+  return StringValue(cond);
 }
 
 Value * AbortFn(const char * name, State * state, int argc, Expr * argv[]) {
+  (void) name;
   char * msg = NULL;
-  
   if (argc > 0) {
     msg = Evaluate(state, argv[0]);
   }
-  
   free(state->errmsg);
-  
-  if (msg) {
-    state->errmsg = msg;
-  }
-  else {
-    state->errmsg = strdup("called abort()");
-  }
-  
+  state->errmsg = msg ? msg : edify_strdup("called abort()");
   return NULL;
 }
 
 Value * AssertFn(const char * name, State * state, int argc, Expr * argv[]) {
-  int i;
-  
-  for (i = 0; i < argc; ++i) {
+  (void) name;
+  for (int i = 0; i < argc; ++i) {
     char * v = Evaluate(state, argv[i]);
-    
     if (v == NULL) {
       return NULL;
     }
-    
     int b = BooleanString(v);
     free(v);
-    
+
     if (!b) {
-      int prefix_len;
-      int len = argv[i]->end - argv[i]->start;
-      char * err_src = malloc(len + 20);
-      strcpy(err_src, "assert failed: ");
-      prefix_len = strlen(err_src);
-      memcpy(err_src + prefix_len, state->script + argv[i]->start, len);
-      err_src[prefix_len + len] = '\0';
+      size_t script_len = state->script ? strlen(state->script) : 0;
+      int start = argv[i]->start;
+      int end   = argv[i]->end;
+      if (start < 0) start = 0;
+      if (end < start) end = start;
+      if ((size_t) start > script_len) start = (int) script_len;
+      if ((size_t) end > script_len)   end   = (int) script_len;
+      size_t len = (size_t) (end - start);
+
+      const char * prefix = "assert failed: ";
+      size_t prefix_len = strlen(prefix);
+      char * err_src = (char *) malloc(prefix_len + len + 1);
+      if (err_src) {
+        memcpy(err_src, prefix, prefix_len);
+        if (len > 0 && state->script) {
+          memcpy(err_src + prefix_len, state->script + start, len);
+        }
+        err_src[prefix_len + len] = '\0';
+      }
       free(state->errmsg);
       state->errmsg = err_src;
       return NULL;
     }
   }
-  
-  return StringValue(strdup(""));
+  return StringValue(edify_strdup(""));
 }
 
 Value * SleepFn(const char * name, State * state, int argc, Expr * argv[]) {
+  if (argc != 1) {
+    return ErrorAbort(state, "%s() expects 1 argument, got %d", name, argc);
+  }
   char * val = Evaluate(state, argv[0]);
-  
   if (val == NULL) {
     return NULL;
   }
-  
-  int v = strtol(val, NULL, 10);
-  sleep(v);
+  long v = strtol(val, NULL, 10);
+  if (v > 0) {
+    sleep((unsigned int) v);
+  }
   return StringValue(val);
 }
 
 Value * StdoutFn(const char * name, State * state, int argc, Expr * argv[]) {
-  int i;
-  
-  for (i = 0; i < argc; ++i) {
+  (void) name;
+  for (int i = 0; i < argc; ++i) {
     char * v = Evaluate(state, argv[i]);
-    
     if (v == NULL) {
       return NULL;
     }
-    
     fputs(v, stdout);
     free(v);
   }
-  
-  return StringValue(strdup(""));
+  return StringValue(edify_strdup(""));
 }
 
-Value * LogicalAndFn(const char * name, State * state,
-                     int argc, Expr * argv[]) {
+Value * LogicalAndFn(const char * name, State * state, int argc, Expr * argv[]) {
+  if (argc != 2) {
+    return ErrorAbort(state, "%s expects 2 arguments, got %d", name, argc);
+  }
   char * left = Evaluate(state, argv[0]);
-  
   if (left == NULL) {
     return NULL;
   }
-  
-  if (BooleanString(left) == true) {
+  if (BooleanString(left)) {
     free(left);
     return EvaluateValue(state, argv[1]);
   }
-  else {
-    return StringValue(left);
-  }
+  return StringValue(left);
 }
 
-Value * LogicalOrFn(const char * name, State * state,
-                    int argc, Expr * argv[]) {
+Value * LogicalOrFn(const char * name, State * state, int argc, Expr * argv[]) {
+  if (argc != 2) {
+    return ErrorAbort(state, "%s expects 2 arguments, got %d", name, argc);
+  }
   char * left = Evaluate(state, argv[0]);
-  
   if (left == NULL) {
     return NULL;
   }
-  
-  if (BooleanString(left) == false) {
+  if (!BooleanString(left)) {
     free(left);
     return EvaluateValue(state, argv[1]);
   }
-  else {
-    return StringValue(left);
-  }
+  return StringValue(left);
 }
 
-Value * LogicalNotFn(const char * name, State * state,
-                     int argc, Expr * argv[]) {
+Value * LogicalNotFn(const char * name, State * state, int argc, Expr * argv[]) {
+  if (argc != 1) {
+    return ErrorAbort(state, "%s expects 1 argument, got %d", name, argc);
+  }
   char * val = Evaluate(state, argv[0]);
-  
   if (val == NULL) {
     return NULL;
   }
-  
-  bool bv = BooleanString(val);
+  bool bv = BooleanString(val) != 0;
   free(val);
-  return StringValue(strdup(bv ? "" : "t"));
+  return StringValue(edify_strdup(bv ? "" : "t"));
 }
 
-Value * SubstringFn(const char * name, State * state,
-                    int argc, Expr * argv[]) {
+Value * SubstringFn(const char * name, State * state, int argc, Expr * argv[]) {
+  if (argc != 2) {
+    return ErrorAbort(state, "%s() expects 2 arguments, got %d", name, argc);
+  }
   char * needle = Evaluate(state, argv[0]);
-  
   if (needle == NULL) {
     return NULL;
   }
-  
   char * haystack = Evaluate(state, argv[1]);
-  
   if (haystack == NULL) {
     free(needle);
     return NULL;
   }
-  
-  char * result = strdup(strstr(haystack, needle) ? "t" : "");
+  char * result = edify_strdup(strstr(haystack, needle) ? "t" : "");
   free(needle);
   free(haystack);
   return StringValue(result);
 }
 
 Value * EqualityFn(const char * name, State * state, int argc, Expr * argv[]) {
+  if (argc != 2) {
+    return ErrorAbort(state, "%s expects 2 arguments, got %d", name, argc);
+  }
   char * left = Evaluate(state, argv[0]);
-  
   if (left == NULL) {
     return NULL;
   }
-  
   char * right = Evaluate(state, argv[1]);
-  
   if (right == NULL) {
     free(left);
     return NULL;
   }
-  
-  char * result = strdup(strcmp(left, right) == 0 ? "t" : "");
+  char * result = edify_strdup(strcmp(left, right) == 0 ? "t" : "");
   free(left);
   free(right);
   return StringValue(result);
 }
 
 Value * InequalityFn(const char * name, State * state, int argc, Expr * argv[]) {
+  if (argc != 2) {
+    return ErrorAbort(state, "%s expects 2 arguments, got %d", name, argc);
+  }
   char * left = Evaluate(state, argv[0]);
-  
   if (left == NULL) {
     return NULL;
   }
-  
   char * right = Evaluate(state, argv[1]);
-  
   if (right == NULL) {
     free(left);
     return NULL;
   }
-  
-  char * result = strdup(strcmp(left, right) != 0 ? "t" : "");
+  char * result = edify_strdup(strcmp(left, right) != 0 ? "t" : "");
   free(left);
   free(right);
   return StringValue(result);
 }
 
 Value * SequenceFn(const char * name, State * state, int argc, Expr * argv[]) {
+  if (argc != 2) {
+    return ErrorAbort(state, "%s expects 2 arguments, got %d", name, argc);
+  }
   Value * left = EvaluateValue(state, argv[0]);
-  
   if (left == NULL) {
     return NULL;
   }
-  
   FreeValue(left);
   return EvaluateValue(state, argv[1]);
 }
 
 Value * LessThanIntFn(const char * name, State * state, int argc, Expr * argv[]) {
+  (void) name;
   if (argc != 2) {
-    free(state->errmsg);
-    state->errmsg = strdup("less_than_int expects 2 arguments");
-    return NULL;
+    return ErrorAbort(state, "less_than_int expects 2 arguments, got %d", argc);
   }
-  
-  char * left;
-  char * right;
-  
+  char * left = NULL;
+  char * right = NULL;
   if (ReadArgs(state, argv, 2, &left, &right) < 0) {
     return NULL;
   }
-  
+
   bool result = false;
-  char * end;
+  char * end = NULL;
   long l_int = strtol(left, &end, 10);
-  
   if (left[0] == '\0' || *end != '\0') {
     fprintf(stderr, "[%s] is not an int\n", left);
     goto done;
   }
-  
   long r_int = strtol(right, &end, 10);
-  
   if (right[0] == '\0' || *end != '\0') {
     fprintf(stderr, "[%s] is not an int\n", right);
     goto done;
   }
-  
-  result = l_int < r_int;
+  result = (l_int < r_int);
+
 done:
   free(left);
   free(right);
-  return StringValue(strdup(result ? "t" : ""));
+  return StringValue(edify_strdup(result ? "t" : ""));
 }
 
-Value * GreaterThanIntFn(const char * name, State * state,
-                         int argc, Expr * argv[]) {
+Value * GreaterThanIntFn(const char * name, State * state, int argc, Expr * argv[]) {
   if (argc != 2) {
-    free(state->errmsg);
-    state->errmsg = strdup("greater_than_int expects 2 arguments");
-    return NULL;
+    return ErrorAbort(state, "greater_than_int expects 2 arguments, got %d", argc);
   }
-  
-  Expr * temp[2];
-  temp[0] = argv[1];
-  temp[1] = argv[0];
+  Expr * temp[2] = { argv[1], argv[0] };
   return LessThanIntFn(name, state, 2, temp);
 }
 
 Value * Literal(const char * name, State * state, int argc, Expr * argv[]) {
-  return StringValue(strdup(name));
+  (void) state;
+  (void) argc;
+  (void) argv;
+  return StringValue(edify_strdup(name ? name : ""));
 }
 
 Expr * Build(Function fn, YYLTYPE loc, int count, ...) {
   va_list v;
   va_start(v, count);
-  Expr * e = malloc(sizeof(Expr));
-  e->fn = fn;
-  e->name = "(operator)";
-  e->argc = count;
-  e->argv = malloc(count * sizeof(Expr *));
-  int i;
-  
-  for (i = 0; i < count; ++i) {
+  Expr * e = (Expr *) calloc(1, sizeof(Expr));
+  if (!e) {
+    va_end(v);
+    return NULL;
+  }
+  e->fn         = fn;
+  e->name       = "(operator)";
+  e->name_owned = 0;
+  e->argc       = count;
+  e->argv       = (count > 0) ? (Expr **) malloc((size_t) count * sizeof(Expr *)) : NULL;
+  if (count > 0 && !e->argv) {
+    va_end(v);
+    free(e);
+    return NULL;
+  }
+  for (int i = 0; i < count; ++i) {
     e->argv[i] = va_arg(v, Expr *);
   }
-  
   va_end(v);
   e->start = loc.start;
-  e->end = loc.end;
+  e->end   = loc.end;
   return e;
 }
 
-// -----------------------------------------------------------------
-//   the function table
-// -----------------------------------------------------------------
+/* -----------------------------------------------------------------
+ *   Function Registration Table (sorted for O(log N) bsearch lookup)
+ * ----------------------------------------------------------------- */
 
 static int fn_entries = 0;
-static int fn_size = 0;
+static int fn_size    = 0;
+static int fn_sorted  = 0;
 NamedFunction * fn_table = NULL;
 
 void RegisterFunction(const char * name, Function fn) {
-  if (fn_entries >= fn_size) {
-    fn_size = fn_size * 2 + 1;
-    fn_table = realloc(fn_table, fn_size * sizeof(NamedFunction));
+  if (!name || !fn) return;
+
+  /* Update in-place if already registered (safe across repeated registrations) */
+  for (int i = 0; i < fn_entries; ++i) {
+    if (strcmp(fn_table[i].name, name) == 0) {
+      fn_table[i].fn = fn;
+      return;
+    }
   }
-  
+
+  if (fn_entries >= fn_size) {
+    int nsize = (fn_size == 0) ? 32 : (fn_size * 2);
+    NamedFunction * nt = (NamedFunction *) realloc(fn_table, (size_t) nsize * sizeof(NamedFunction));
+    if (!nt) return;
+    fn_table = nt;
+    fn_size  = nsize;
+  }
   fn_table[fn_entries].name = name;
-  fn_table[fn_entries].fn = fn;
+  fn_table[fn_entries].fn   = fn;
   ++fn_entries;
+  fn_sorted = 0;
 }
 
 static int fn_entry_compare(const void * a, const void * b) {
-  const char * na = ((const NamedFunction *)a)->name;
-  const char * nb = ((const NamedFunction *)b)->name;
+  const char * na = ((const NamedFunction *) a)->name;
+  const char * nb = ((const NamedFunction *) b)->name;
   return strcmp(na, nb);
 }
 
-void FinishRegistration() {
-  qsort(fn_table, fn_entries, sizeof(NamedFunction), fn_entry_compare);
+void FinishRegistration(void) {
+  if (fn_table && fn_entries > 1) {
+    qsort(fn_table, (size_t) fn_entries, sizeof(NamedFunction), fn_entry_compare);
+  }
+  fn_sorted = 1;
 }
 
 Function FindFunction(const char * name) {
-  NamedFunction key;
-  key.name = name;
-  NamedFunction * nf = bsearch(&key, fn_table, fn_entries,
-                               sizeof(NamedFunction), fn_entry_compare);
-                               
-  if (nf == NULL) {
+  if (!name || !fn_table || fn_entries <= 0) {
     return NULL;
   }
-  
-  return nf->fn;
+  if (!fn_sorted) {
+    FinishRegistration();
+  }
+  NamedFunction key;
+  key.name = name;
+  key.fn   = NULL;
+  NamedFunction * nf = (NamedFunction *) bsearch(
+      &key, fn_table, (size_t) fn_entries, sizeof(NamedFunction), fn_entry_compare);
+  return nf ? nf->fn : NULL;
 }
 
-void RegisterBuiltins() {
+void RegisterBuiltins(void) {
   RegisterFunction("ifelse", IfElseFn);
   RegisterFunction("abort", AbortFn);
   RegisterFunction("assert", AssertFn);
@@ -474,135 +509,98 @@ void RegisterBuiltins() {
   RegisterFunction("greater_than_int", GreaterThanIntFn);
 }
 
+/* -----------------------------------------------------------------
+ *   Convenience argument evaluation helpers
+ * ----------------------------------------------------------------- */
 
-// -----------------------------------------------------------------
-//   convenience methods for functions
-// -----------------------------------------------------------------
-
-// Evaluate the expressions in argv, giving 'count' char* (the ... is
-// zero or more char** to put them in).  If any expression evaluates
-// to NULL, free the rest and return -1.  Return 0 on success.
 int ReadArgs(State * state, Expr * argv[], int count, ...) {
-  char ** args = malloc(count * sizeof(char *));
+  if (count <= 0) return 0;
+  char ** args = (char **) malloc((size_t) count * sizeof(char *));
+  if (!args) return -1;
+
   va_list v;
   va_start(v, count);
-  int i;
-  
-  for (i = 0; i < count; ++i) {
+  for (int i = 0; i < count; ++i) {
     args[i] = Evaluate(state, argv[i]);
-    
     if (args[i] == NULL) {
       va_end(v);
-      int j;
-      
-      for (j = 0; j < i; ++j) {
-        free(args[j]);
-      }
-      
+      for (int j = 0; j < i; ++j) free(args[j]);
       free(args);
       return -1;
     }
-    
     *(va_arg(v, char **)) = args[i];
   }
-  
   va_end(v);
   free(args);
   return 0;
 }
 
-// Evaluate the expressions in argv, giving 'count' Value* (the ... is
-// zero or more Value** to put them in).  If any expression evaluates
-// to NULL, free the rest and return -1.  Return 0 on success.
 int ReadValueArgs(State * state, Expr * argv[], int count, ...) {
-  Value ** args = malloc(count * sizeof(Value *));
+  if (count <= 0) return 0;
+  Value ** args = (Value **) malloc((size_t) count * sizeof(Value *));
+  if (!args) return -1;
+
   va_list v;
   va_start(v, count);
-  int i;
-  
-  for (i = 0; i < count; ++i) {
+  for (int i = 0; i < count; ++i) {
     args[i] = EvaluateValue(state, argv[i]);
-    
     if (args[i] == NULL) {
       va_end(v);
-      int j;
-      
-      for (j = 0; j < i; ++j) {
-        FreeValue(args[j]);
-      }
-      
+      for (int j = 0; j < i; ++j) FreeValue(args[j]);
       free(args);
       return -1;
     }
-    
     *(va_arg(v, Value **)) = args[i];
   }
-  
   va_end(v);
   free(args);
   return 0;
 }
 
-// Evaluate the expressions in argv, returning an array of char*
-// results.  If any evaluate to NULL, free the rest and return NULL.
-// The caller is responsible for freeing the returned array and the
-// strings it contains.
 char ** ReadVarArgs(State * state, int argc, Expr * argv[]) {
-  char ** args = (char **)malloc(argc * sizeof(char *));
-  int i = 0;
-  
-  for (i = 0; i < argc; ++i) {
+  if (argc <= 0) {
+    return (char **) calloc(1, sizeof(char *));
+  }
+  char ** args = (char **) malloc((size_t) argc * sizeof(char *));
+  if (!args) return NULL;
+
+  for (int i = 0; i < argc; ++i) {
     args[i] = Evaluate(state, argv[i]);
-    
     if (args[i] == NULL) {
-      int j;
-      
-      for (j = 0; j < i; ++j) {
-        free(args[j]);
-      }
-      
+      for (int j = 0; j < i; ++j) free(args[j]);
       free(args);
       return NULL;
     }
   }
-  
   return args;
 }
 
-// Evaluate the expressions in argv, returning an array of Value*
-// results.  If any evaluate to NULL, free the rest and return NULL.
-// The caller is responsible for freeing the returned array and the
-// Values it contains.
 Value ** ReadValueVarArgs(State * state, int argc, Expr * argv[]) {
-  Value ** args = (Value **)malloc(argc * sizeof(Value *));
-  int i = 0;
-  
-  for (i = 0; i < argc; ++i) {
+  if (argc <= 0) {
+    return (Value **) calloc(1, sizeof(Value *));
+  }
+  Value ** args = (Value **) malloc((size_t) argc * sizeof(Value *));
+  if (!args) return NULL;
+
+  for (int i = 0; i < argc; ++i) {
     args[i] = EvaluateValue(state, argv[i]);
-    
     if (args[i] == NULL) {
-      int j;
-      
-      for (j = 0; j < i; ++j) {
-        FreeValue(args[j]);
-      }
-      
+      for (int j = 0; j < i; ++j) FreeValue(args[j]);
       free(args);
       return NULL;
     }
   }
-  
   return args;
 }
 
-// Use printf-style arguments to compose an error message to put into
-// *state.  Returns NULL.
-Value * ErrorAbort(State * state, char * format, ...) {
-  char * buffer = malloc(4096);
-  va_list v;
-  va_start(v, format);
-  vsnprintf(buffer, 4096, format, v);
-  va_end(v);
+Value * ErrorAbort(State * state, const char * format, ...) {
+  char * buffer = (char *) malloc(4096);
+  if (buffer) {
+    va_list v;
+    va_start(v, format);
+    vsnprintf(buffer, 4096, format, v);
+    va_end(v);
+  }
   free(state->errmsg);
   state->errmsg = buffer;
   return NULL;

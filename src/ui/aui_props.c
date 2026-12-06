@@ -1619,6 +1619,7 @@ Value * AROMA_INCLUDE(const char * name, State * state, int argc, Expr * argv[])
   state_new.errmsg = NULL;
   char * result = Evaluate(&state_new, root);
   //-- CLEANUP & ERROR HANDLER
+  FreeExpr(root);
   free(script_installer.data);
   
   if (result == NULL) {
@@ -1684,6 +1685,7 @@ Value * AROMA_EVAL(const char * name, State * state, int argc, Expr * argv[]) {
   state_new.errmsg = NULL;
   char * result = Evaluate(&state_new, root);
   //-- CLEANUP & ERROR HANDLER
+  FreeExpr(root);
   _FREEARGS();
   
   if (result == NULL) {

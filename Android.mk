@@ -93,7 +93,6 @@ include $(CLEAR_VARS)
   ## EDIFY PARSER SOURCE FILES
   LOCAL_SRC_FILES += \
     src/edify/expr.c \
-    src/edify/lex.yy.c \
     src/edify/parser.c
   
   ## AROMA CONTROLS SOURCE FILES
