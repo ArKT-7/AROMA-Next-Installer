@@ -2,6 +2,7 @@
  * AROMA-Next UI: Edify Function Registration & Session Orchestrator
  */
 #include "../ui/aui_internal.h"
+#include "../ui/aui_wizard.h"
 
 void RegisterAroma() {
   //-- CONFIG FUNCTIONS
@@ -94,9 +95,10 @@ void RegisterAroma() {
   RegisterFunction("back",          AROMA_BACK);          //-- BACK TO PREVIOUS WIZARD
   RegisterFunction("goto",          AROMA_GOTO);          //-- Go To Section
   RegisterFunction("gotolabel",     AROMA_GOLABEL);        //-- Get Current Position
-  //-- INCLUDE
+  //-- INCLUDE & DECLARATIVE WIZARD
   RegisterFunction("include",        AROMA_INCLUDE);        //-- INCLUDE SCRIPT
-  RegisterFunction("eval",            AROMA_EVAL);        //-- EVAL SCRIPT
+  RegisterFunction("eval",            AROMA_EVAL);          //-- EVAL SCRIPT
+  RegisterFunction("wizard",          AROMA_WIZARD);        //-- DECLARATIVE JSON WIZARD
 }
 
 /************************************[ START AND PARSE SCRIPT ]************************************/
@@ -105,7 +107,49 @@ void RegisterAroma() {
 //* AROMA PARSING & PROCCESSING SCRIPT
 //*
 byte aui_start() {
-  //-- LOAD CONFIG SCRIPT
+  //-- CLEANUP THEME SLOTS
+  int i = 0;
+  for (i = 0; i < AROMA_THEME_CNT; i++) {
+    acfg()->theme[i] = NULL;
+    acfg()->theme_9p[i] = 0;
+  }
+
+  //-- AUTO-DETECT DECLARATIVE WIZARD MODE (ani-wizard.json)
+  const char * wiz_path = NULL;
+  if (az_entry_exists(AROMA_WIZARD_JSON)) {
+    wiz_path = AROMA_WIZARD_JSON;
+  } else if (az_entry_exists(AROMA_WIZARD_JSON_ALT)) {
+    wiz_path = AROMA_WIZARD_JSON_ALT;
+  }
+  if (wiz_path != NULL) {
+    if (!a_volkey_mode()) {
+      ag_canvas(&aui_bg, agw(), agh());
+      ag_canvas(&aui_win_bg, agw(), agh());
+    }
+    aparse_installpos = 0;
+    acfg_init();
+    ani_settings_load();
+    aui_isbgredraw = 1;
+    if (aroma_has_user_theme) {
+      snprintf(aroma_theme_request, 64, "%s", aroma_user_theme);
+    } else {
+      snprintf(aroma_theme_request, 64, "amoled");
+    }
+    aroma_theme_new_request = 1;
+
+    byte wiz_res = aui_wizard_run_zip(wiz_path);
+
+    if (!a_volkey_mode()) {
+      aui_release_cached_icons();
+      ag_ccanvas(&aui_win_bg);
+      ag_ccanvas(&aui_bg);
+    }
+    alang_release();
+    atheme_releaseall();
+    return wiz_res;
+  }
+
+  //-- LOAD CLASSIC EDIFY CONFIG SCRIPT (100% BACKWARDS COMPATIBLE)
   AZMEM script_installer;
   
   if (!az_readmem(&script_installer, AROMA_CFG, 0)) {
@@ -122,14 +166,6 @@ byte aui_start() {
       script_data += 3;
       LOGS("aroma-config was UTF-8\n");
     }
-  }
-  
-  //-- CLEANUP THEME:
-  int i = 0;
-  
-  for (i = 0; i < AROMA_THEME_CNT; i++) {
-    acfg()->theme[i] = NULL;
-    acfg()->theme_9p[i] = 0;
   }
   
   //-- EDIFY REGISTRATION:

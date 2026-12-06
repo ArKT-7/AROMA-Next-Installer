@@ -22,6 +22,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Run Host Unit Tests & Config Linters
+        run: |
+          gcc -std=c11 -Wall -Wextra -Werror \
+            tests/test_wizard_json.c \
+            src/libs/ani_json.c \
+            src/libs/ani_wizard_eval.c \
+            -o /tmp/test_wizard_json
+          /tmp/test_wizard_json
+          python3 build.py --check-config \
+            docs/examples/ani-wizard.json \
+            assets/META-INF/com/google/android/aroma-config \
+            demo-template/META-INF/com/google/android/aroma-config \
+            magisk-template/META-INF/com/google/android/aroma-config \
+            filemanager-template/META-INF/com/google/android/aroma-config
+
       - name: Setup Android NDK
         uses: nttld/setup-ndk@v1
         id: setup-ndk

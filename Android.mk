@@ -114,6 +114,8 @@ include $(CLEAR_VARS)
   
   ## AROMA LIBRARIES SOURCE FILES
   LOCAL_SRC_FILES += \
+    src/libs/ani_json.c \
+    src/libs/ani_wizard_eval.c \
     src/libs/aroma_array.c \
     src/libs/aroma_audio.c \
     src/libs/aroma_freetype.c \
@@ -132,6 +134,7 @@ include $(CLEAR_VARS)
     src/ui/aui_theme.c \
     src/ui/aui_props.c \
     src/ui/aui_pages.c \
+    src/ui/aui_wizard.c \
     src/anf/anf_fs.c \
     src/anf/anf_rescue.c
   

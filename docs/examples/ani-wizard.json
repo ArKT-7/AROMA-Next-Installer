@@ -1,0 +1,100 @@
+{
+  // AROMA-Next-Installer Declarative Wizard Example (V26.12-RC5)
+  // Drop this file at META-INF/com/google/android/ani-wizard.json (no aroma-config needed!)
+  // or invoke from classic Edify via wizard("META-INF/com/google/android/aroma/ani-wizard.json").
+  "schema_version": 1,
+  "title": "Miustone Custom Module",
+  "version": "26.12-RC5",
+  "author": "Miustone",
+  "device": "Universal Android",
+  "theme": "amoled",
+  "accent": "blue",
+  "font": "googlesans",
+  "transition": "fade",
+  "output_prop": "wizard.prop",
+  "output_env": "install.env",
+
+  // Optional shell probes executed once before page 1
+  "probes": [
+    { "key": "android_sdk", "cmd": "getprop ro.build.version.sdk", "default": "35" },
+    { "key": "device_model", "cmd": "getprop ro.product.model", "default": "Android Device" }
+  ],
+
+  // Initial defaults (accessible in visible_if and {{var}} templates)
+  "defaults": {
+    "profile": "balanced",
+    "zram_mb": 4096,
+    "enable_tweaks": "1",
+    "debloat_apps": "0"
+  },
+
+  "pages": [
+    {
+      "id": "welcome",
+      "type": "welcome",
+      "title": "{{wizard_title}} {{wizard_version}}",
+      "subtitle": "Running on {{device_model}} (API {{android_sdk}}, Slot {{slot}})",
+      "icon": "@welcome",
+      "text": "<b>Welcome to the Declarative AROMA-Next Wizard!</b>\n\nThis installer uses <b>ani-wizard.json</b> — zero Edify boilerplate, automatic Back-stack navigation, conditional steps, and automatic <b>install.env</b> + <b>wizard.prop</b> export.\n\nActive Architecture: <b>{{arch}}</b>",
+      "agree_label": "I understand this modifies system/module files",
+      "agree_required": true,
+      "agree_key": "accepted_terms"
+    },
+    {
+      "id": "profile_select",
+      "type": "selectbox",
+      "title": "Performance Profile",
+      "subtitle": "Choose the base tuning profile for {{device_model}}.",
+      "icon": "@customize",
+      "key": "profile",
+      "items": [
+        { "id": "battery", "title": "Battery Saver", "desc": "Underclocked governor & aggressive idle" },
+        { "id": "balanced", "title": "Balanced (Recommended)", "desc": "Optimal daily smoothness & battery", "default": true },
+        { "id": "performance", "title": "Maximum Performance", "desc": "Sustained clocks for gaming & benchmarks" }
+      ]
+    },
+    {
+      "id": "zram_slider",
+      "type": "slider",
+      "title": "ZRAM Swap Size",
+      "subtitle": "Configure compressed ZRAM memory pool (shown for Balanced & Performance).",
+      "icon": "@customize",
+      "key": "zram_mb",
+      "min": 1024,
+      "max": 8192,
+      "step": 512,
+      "default": 4096,
+      "unit": " MB",
+      "visible_if": "profile != battery"
+    },
+    {
+      "id": "features",
+      "type": "checkbox",
+      "title": "Optional Modules",
+      "subtitle": "Select additional components to install.",
+      "icon": "@apps",
+      "items": [
+        { "group": true, "title": "Core Optimizations" },
+        { "key": "enable_tweaks", "title": "Kernel & I/O Tweaks", "desc": "BBR TCP + tuned VM dirty ratios", "default": true },
+        { "key": "debloat_apps", "title": "Safe Debloat Pack", "desc": "Disable unused telemetry packages", "default": false },
+        { "key": "gpu_turbo", "title": "Vulkan Pipeline Cache", "desc": "Only offered on Performance profile", "visible_if": "profile == performance", "default": true }
+      ]
+    },
+    {
+      "id": "review",
+      "type": "summary",
+      "title": "Review Configuration",
+      "subtitle": "Verify your selections before flashing to {{device_model}}.",
+      "icon": "@info",
+      "next_label": "Install Now"
+    },
+    {
+      "id": "flash",
+      "type": "install",
+      "title": "Installing {{wizard_title}}",
+      "subtitle": "Applying {{profile}} profile with {{zram_mb}} MB ZRAM...",
+      "finish_text": "Installation completed cleanly!",
+      "icon": "@install"
+    }
+  ]
+}

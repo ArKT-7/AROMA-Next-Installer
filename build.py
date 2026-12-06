@@ -7,6 +7,7 @@ for arm64-v8a (aarch64), armeabi-v7a (arm), and x86_64, plus flashable ZIPs.
 
 import argparse
 import datetime
+import json
 import os
 import re
 import shutil
@@ -27,7 +28,7 @@ ANI_REGISTERED_FUNCS = {
     "net_status", "require_network", "handover_to_recovery", "live_appearance", "install", "filemanager",
     "alert", "textdialog", "confirm", "getdisksize", "getdiskfree", "getdiskusedpercent",
     "cmp", "cal", "iif", "exit", "pleasewait", "reboot", "back", "goto", "gotolabel",
-    "include", "eval",
+    "include", "eval", "wizard",
 }
 
 ANI_BUILTIN_ICONS = {
@@ -122,6 +123,90 @@ def lint_aroma_config(cfg_path: Path) -> list[str]:
         print(f"[lint OK]   {cfg_path} ({len(funcs)} funcs, {ifs} if/endif, {len(raw)} bytes)")
     return errors
 
+
+ANI_WIZARD_PAGE_TYPES = {
+    "welcome", "viewbox", "textbox", "agreebox", "selectbox", "radio",
+    "checkbox", "menubox", "slider", "input", "inputbox", "summary",
+    "install", "alert", "confirm", "filemanager", "reboot",
+}
+
+
+def _strip_jsonc(text: str) -> str:
+    """Strip // and /* */ comments and trailing commas from JSONC text."""
+    out: list[str] = []
+    i, n, in_str = 0, len(text), False
+    while i < n:
+        ch = text[i]
+        if in_str:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "/":
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "*":
+            i += 2
+            while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                i += 1
+            i += 2
+            continue
+        out.append(ch)
+        i += 1
+    cleaned = "".join(out)
+    return re.sub(r",(\s*[}\]])", r"\1", cleaned)
+
+
+def lint_wizard_json(json_path: Path) -> list[str]:
+    """Static validator for declarative ani-wizard.json / JSONC files."""
+    errors: list[str] = []
+    try:
+        raw = json_path.read_text(encoding="utf-8-sig")
+    except Exception as exc:
+        return [f"{json_path}: cannot read UTF-8 ({exc})"]
+    try:
+        doc = json.loads(_strip_jsonc(raw))
+    except json.JSONDecodeError as exc:
+        return [f"{json_path}: JSON syntax error: {exc}"]
+
+    if not isinstance(doc, dict):
+        return [f"{json_path}: root must be a JSON object"]
+    pages = doc.get("pages")
+    if not isinstance(pages, list) or not pages:
+        return [f"{json_path}: missing non-empty 'pages' array"]
+
+    page_ids = {p.get("id") for p in pages if isinstance(p, dict) and isinstance(p.get("id"), str)}
+    for idx, p in enumerate(pages):
+        if not isinstance(p, dict):
+            errors.append(f"{json_path}: pages[{idx}] must be an object")
+            continue
+        ptype = p.get("type", "viewbox")
+        if ptype not in ANI_WIZARD_PAGE_TYPES:
+            errors.append(f"{json_path}: pages[{idx}] unknown type '{ptype}'")
+        nxt = p.get("next")
+        if isinstance(nxt, str) and nxt and nxt not in page_ids:
+            errors.append(f"{json_path}: pages[{idx}].next '{nxt}' does not match any page id")
+        for it in p.get("items", []) if isinstance(p.get("items"), list) else []:
+            if isinstance(it, dict):
+                jt = it.get("jump_to")
+                if isinstance(jt, str) and jt and jt not in page_ids:
+                    errors.append(f"{json_path}: pages[{idx}] item jump_to '{jt}' not found in page ids")
+
+    if not errors:
+        print(f"[lint OK]   {json_path} ({len(pages)} pages, {len(raw.encode('utf-8'))} bytes)")
+    return errors
+
 ROOT = Path(__file__).resolve().parent
 
 CORE_SRCS = [
@@ -203,6 +288,8 @@ CORE_SRCS = [
     "src/controls/aroma_control_imgbutton.c",
     "src/controls/aroma_control_slider.c",
     # libs
+    "src/libs/ani_json.c",
+    "src/libs/ani_wizard_eval.c",
     "src/libs/aroma_array.c",
     "src/libs/aroma_audio.c",
     "src/libs/aroma_freetype.c",
@@ -219,6 +306,7 @@ CORE_SRCS = [
     "src/ui/aui_theme.c",
     "src/ui/aui_props.c",
     "src/ui/aui_pages.c",
+    "src/ui/aui_wizard.c",
     "src/anf/anf_fs.c",
     "src/anf/anf_rescue.c",
     # main
@@ -371,7 +459,11 @@ def main() -> None:
     if args.check_config:
         all_errs: list[str] = []
         for cp in args.check_config:
-            all_errs.extend(lint_aroma_config(Path(cp)))
+            p = Path(cp)
+            if p.suffix.lower() in (".json", ".jsonc"):
+                all_errs.extend(lint_wizard_json(p))
+            else:
+                all_errs.extend(lint_aroma_config(p))
         if all_errs:
             for e in all_errs:
                 print(f"[lint FAIL] {e}", file=sys.stderr)

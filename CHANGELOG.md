@@ -4,6 +4,44 @@ All notable changes in **AROMA-Next-Installer** are documented per release below
 
 ---
 
+## [V26.12-RC5] — 2026-12-06
+
+### 🚀 Architectural Leap: 32-Bit TrueColor ARGB8888 + Dirty-Rects + 128-Bit ARM NEON SIMD
+- **Native 32-Bit ARGB8888 Rendering Pipeline (`src/aroma.h`, `src/libs/aroma_graph.c`, `src/libs/aroma_png.c`, all UI controls):**
+  - Replaced legacy 2011 16-bit RGB565 `CANVAS` internals (`word`) with native 32-bit `uint32_t` ARGB8888 (`0xAARRGGBB`) and 64-bit `colorpair` highlight structs (`AG_PACK_COLORPAIR`).
+  - Eliminated 16-bit color banding and software Bayer/error-diffusion dithering across Material 3 gradients, dark AMOLED surfaces, and FreeType LCD-antialiased typography.
+  - Upgraded `Vol-Down + Power` screenshots (`apng_save_rgb565`) to lossless true 24-bit RGB PNG export directly from the 32-bit canvas (while preserving legacy 16-bit `fbdev` compatibility on older panels).
+- **128-Bit ARM NEON SIMD Kernels (`src/libs/neon/blt_neon.c`) for BOTH `arm64-v8a` & `armeabi-v7a`:**
+  - Rewrote SIMD blitting from scratch using pure C NEON intrinsics (`<arm_neon.h>`): `ag_neon_fill32`, `ag_neon_swizzle32_row` (16 px/iter `vld4q_u8`/`vst4q_u8` + fast opaque-OR path when native BGRA matches), `ag_neon_blend_const_row`, `ag_neon_blend_buf_row`, and `ag_neon_argb32_to_rgb565`.
+  - Accelerated solid fills, translucent overlays, rounded-gradient interior spans, and 60–120Hz screen fade transitions (`ag_sync_fade_thread`).
+- **Double-Buffer Coherent Dirty-Rect Blitting (`src/libs/aroma_graph.c`, `src/libs/aroma_freetype.c`):**
+  - Tracks per-canvas dirty bounding boxes (`ag_mark_dirty`, `ag_mark_dirty_all`, `ag_clear_dirty`) and unions the previous frame's dirty region with the current frame in `ag_sync()` so double-buffered DRM/Android backbuffers stay 100% coherent without copying unchanged pixels on incremental updates.
+
+### ✨ Modern Declarative Wizard Mode (`ani-wizard.json`) Alongside 100% Backwards-Compatible Edify
+- **Zero-Dependency Embedded JSON / JSONC Parser & Logic Engine (`src/libs/ani_json.c`, `src/libs/ani_wizard_eval.c`):**
+  - Supports RFC 8259 JSON plus developer-friendly `//` & `/* */` comments and trailing commas, UTF-8 `\uXXXX` + surrogate pairs, boolean condition evaluation (`visible_if`: `==`, `!=`, `>=`, `<=`, `>`, `<`, `~=`, `!`, `&&`, `||`, `(...)`), template interpolation (`{{key|fallback}}`), and POSIX-safe `install.env` (`export KEY='...'`) + classic `.prop` serialization.
+- **Native Declarative Wizard Runtime (`src/ui/aui_wizard.c`, `src/main/aroma_ui.c`, `docs/examples/ani-wizard.json`):**
+  - Automatically runs when `META-INF/com/google/android/ani-wizard.json` (or `aroma/ani-wizard.json`) is present in a ZIP — or callable from existing Edify scripts via `wizard("path/in/zip.json")` — while keeping classic 2013–2026 `aroma-config` scripts **100% untouched and backwards compatible**.
+  - Supports `welcome`/`viewbox`, `textbox`/`agreebox`, `selectbox`/`radio`, `checkbox`, `menubox` (with `jump_to`), `slider`, `input`/`inputbox`, `summary`, `confirm`, `alert`, `filemanager`, `install`, and `reboot` pages, top-level shell `probes[]`, stack-based Back navigation, live 3-dot Appearance redraws, and automatic `BOOTMODE=1` Volume-Key rendering.
+- **Host Unit Test Suite & JSONC Schema Linter (`tests/test_wizard_json.c`, `build.py`, `.github/workflows/build.yml`):**
+  - Added strict `-std=c11 -Wall -Wextra -Werror` host C unit tests and `python build.py --check-config *.json` validation running automatically in GitHub Actions CI.
+
+### 🧱 Modular Codebase Refactoring
+- Broke up the three legacy monoliths (`aroma_ui.c` 170 KB, `aroma_controls.c` 99 KB, `aroma_filemanager.c` 95 KB) into clean, focused modules with zero behavioral regressions:
+  - `src/ui/`: `aui_theme.c`, `aui_props.c`, `aui_pages.c`, `aui_wizard.c`, `aui_internal.h` + thin 280-line `src/main/aroma_ui.c` orchestrator.
+  - `src/controls/`: `aroma_controls.c` (window manager), `aroma_dialogs.c` (modal dialogs & calibration), `aroma_appearance_ui.c` (live appearance hub & pickers), `aroma_controls_internal.h`.
+  - `src/anf/`: `anf_fs.c` (FS ops, touch keyboard, editor, scanner), `anf_rescue.c` (ZIP inspector, Bootloop-Saver, logs, backups, diagnostics, net probe), `anf_internal.h` + streamlined `src/main/aroma_filemanager.c`.
+
+### 🤝 Community Contributions & Recovery Hardening
+- **DRM Dual-LM Split-Display & AOSP Recovery Master Takeover (PR #4 by `@ArKT-7`):** Auto-detects multi-connector/split-display DRM setups and cleanly handles DRM master takeover on stock/AOSP recoveries.
+- **Tablet & High-Res UI / Font Scaling (PR #5 by `@ArKT-7`):** Balanced DP calculation for large/tablet panels plus live **UI Scale** and **Font Scale** pickers in `3-Dot → Appearance` (persisted in `.aroma-next.conf`).
+- **Unmounted Recovery Storage Protection, Temp Cleanup & Seamless Reboot Flow (PR #6 by `@ArKT-7`):**
+  - Uses `statfs()` (`ani_dir_is_mounted`) to skip unmounted `ramfs`/`tmpfs` stubs (`/sdcard`, `/cache`, `/data/media/0`) on AOSP recovery ramdisks when saving logs or `.aroma-next.conf`.
+  - Cleans up `$TMPDIR` across every exit path in `update-binary` and skips `ui_print` pipe framing when `OUTFD=1` (direct stdout).
+  - Tries `setprop sys.powerctl reboot[,target]` and `reboot` before raw kernel syscall fallback, suppresses `"AROMA Installer Terminated..."` during pending reboots, and keeps Recovery paused & display held until power-off so Recovery UI never flashes briefly before reboot.
+
+---
+
 ## [V26.12-RC4] — 2026-12-02
 
 ### 🚀 Universal Root-App Launching & Automatic 1-Tap Recovery Handover

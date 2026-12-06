@@ -13,6 +13,7 @@ Welcome to the complete technical reference and developer manual for **[AROMA-Ne
 2. [The 4 Official ZIP Packages](#2-the-4-official-zip-packages)
 3. [Dual-Mode Engine: `BOOTMODE=0` vs. `BOOTMODE=1` & `EXIT 77`](#3-dual-mode-engine-bootmode0-vs-bootmode1--exit-77)
 4. [Complete `aroma-config` (Edify) Reference](#4-complete-aroma-config-edify-reference)
+   - [4b. Declarative Wizard Mode (`ani-wizard.json`)](#4b-declarative-wizard-mode-ani-wizardjson-new-in-v2612-rc5)
 5. [Building Magisk / KernelSU / APatch Modules (Single Config, Zero MMT-Extended)](#5-building-magisk--kernelsu--apatch-modules-single-config-zero-mmt-extended)
 6. [Systemless-First Modding & Optional Direct RW Mode](#6-systemless-first-modding--optional-direct-rw-mode)
 7. [Building Custom ROMs, Kernels & Traditional Flashable Mods](#7-building-custom-roms-kernels--traditional-flashable-mods)
@@ -27,13 +28,14 @@ Welcome to the complete technical reference and developer manual for **[AROMA-Ne
 
 **AROMA-Next-Installer** revives Ahmad Amarullah's classic AROMA Installer for modern Android devices while solving every architectural barrier introduced since Android 10:
 
-- **Pure Static Native Binaries (`arm64-v8a` + `armeabi-v7a`):** Zero shared-library dependencies (`libdrm.so`, `libasound.so`, `libc++`, etc. are not required). Built with Android NDK r27c or `zig cc` (`aarch64-linux-musl` / `arm-linux-musleabihf`), vendoring **`zlib 1.4`**, **`libpng 1.6.59`** (ARM NEON), **`FreeType 2.15.0`**, and RFC 3629 **`minutf8`**.
-- **Dual Display Engine (`DRM/KMS` + `fbdev`) & Auto-Watchdog:** Pure kernel ioctl Atomic KMS ping-pong double buffering (`src/libs/graph_drm.c`) with ARM NEON RGB565→RGBA blitting, Exynos/Google Tensor (`RGBA8888`) support, Qualcomm `msm_drm` Dual-LM Source-Split (AERA Recovery), legacy `SETCRTC`/`DIRTYFB`, classic `fbdev` fallback, opt-in host-side Frame Mirror export ([`docs/FRAME-MIRROR.md`](docs/FRAME-MIRROR.md)), and an **1800 ms First-Commit Auto-Watchdog** (logs to `/tmp/ani-drm.log` and calls `_exit(77)` on broken vendor DRM drivers so `update-binary` switches automatically to `--volkey`).
-- **High-Hz OLED Touch, 3-Tier Haptics, Audio & USB-C LAN:** Scans `/dev/input/event0..63`, handles Linux Multitouch Protocol Type-B (`ABS_MT_SLOT`) via a 256-entry mutex FIFO queue, supports hardware **Touch Rotation Override** (`Vol+` + `Vol-` 3s hold), **3-Tier Haptics** (`evdev EV_FF` → `leds/vibrator` → `timed_output`), zero-dep **ALSA PCM UI audio** (`src/libs/aroma_audio.c`), **USB-C LAN / Ethernet DHCP bringup** (`src/main/aroma_net.c`), persistent **`.aroma-next.conf`** preferences (`src/main/aroma_settings.c`), and async-signal-safe `SIGCONT` crash guards.
-- **Automatic Structured Install Logging (`src/main/aroma_log.c`):** Automatically saves timestamped logs to `/sdcard/ANI/<ProjectName>/<ProjectName>_YYYYMMDD_HHMMSS.log` (with `/data/media/0`, `/storage/emulated/0`, `/cache`, `/tmp` fallbacks) in both `BOOTMODE=0` and `BOOTMODE=1`.
-- **Single-Source Dual-Mode Configuration:** Authors write **one** `META-INF/com/google/android/aroma-config`. AROMA-Next automatically renders it as:
-  - A **60–120Hz Touch GUI** in Custom Recovery (`BOOTMODE=0`), and
-  - A **Native C Volume Key Selector** inside Magisk, KernelSU, and APatch apps (`BOOTMODE=1`) or on recoveries with locked/stalled display (`EXIT 77`).
+- **Pure Static Native Binaries (`arm64-v8a` + `armeabi-v7a`):** Zero shared-library dependencies (`libdrm.so`, `libasound.so`, `libc++`, etc. are not required). Built with Android NDK r27c or `zig cc` (`aarch64-linux-musl` / `arm-linux-musleabihf`), vendoring **`zlib 1.4`**, **`libpng 1.6.59`** (ARM NEON), **`FreeType 2.15.0`**, RFC 3629 **`minutf8`**, `stb_vorbis`, and zero-dep JSONC parser **`ani_json.c`**.
+- **Native 32-Bit ARGB8888 + Double-Buffer Dirty-Rects + 128-Bit ARM NEON SIMD (`src/libs/aroma_graph.c`, `src/libs/neon/blt_neon.c`):** Full TrueColor 32-bit `CANVAS` internals (`0xAARRGGBB`, zero 16-bit RGB565 banding or dithering), true 24-bit lossless PNG screenshots, double-buffer-coherent dirty-rect blitting across DRM/Android swaps, and 128-bit NEON SIMD fills, alpha blending, gradients, fades, and channel swizzling for **both** `arm64-v8a` and `armeabi-v7a` (while retaining legacy 16-bit `fbdev` compatibility).
+- **Triple Display Engine (`DRM/KMS` + `fbdev` + Android `SurfaceControl`) & Auto-Watchdog:** Pure kernel ioctl Atomic KMS ping-pong double buffering (`src/libs/graph_drm.c`), Exynos/Google Tensor (`RGBA8888`) support, Qualcomm `msm_drm` Dual-LM Source-Split & split-display auto-detection + AOSP recovery DRM master takeover (PR #4 by `@ArKT-7`), Tablet UI & Font Scaling (PR #5 by `@ArKT-7`), Android 10–17+ `SurfaceControl` + `AudioTrack` bridge (`src/libs/graph_android.c`), opt-in host-side Frame Mirror export ([`docs/FRAME-MIRROR.md`](docs/FRAME-MIRROR.md)), and an **1800 ms First-Commit Auto-Watchdog** (logs to `/tmp/ani-drm.log` and exits `77` for instant `--volkey` fallback).
+- **High-Hz OLED Touch, 3-Tier Haptics, Audio, USB-C LAN & AOSP Recovery Safety:** Scans `/dev/input/event0..63`, handles Linux Multitouch Protocol Type-B (`ABS_MT_SLOT`) via a 256-entry mutex FIFO queue, supports Full-Screen + Touch Rotation (`0°/90°/180°/270°`, `Vol+` + `Vol-` 3s hold), **3-Tier Haptics** (`evdev EV_FF` `FF_PERIODIC`/`FF_RUMBLE` → `leds/vibrator` → `timed_output`), zero-dep **ALSA PCM + Android `AudioTrack`** UI audio (`src/libs/aroma_audio.c`), **USB-C LAN / Ethernet DHCP bringup** (`src/main/aroma_net.c`), `statfs()` unmounted ramdisk stub protection & flash-free `sys.powerctl` reboot flow (PR #6 by `@ArKT-7`), persistent **`.aroma-next.conf`** preferences (`src/main/aroma_settings.c`), and async-signal-safe `SIGCONT` crash guards.
+- **Modular Source Architecture (`V26.12-RC5`):** Cleanly decoupled into `src/ui/` (`aui_theme.c`, `aui_props.c`, `aui_pages.c`, `aui_wizard.c`), `src/anf/` (`anf_fs.c`, `anf_rescue.c`), `src/controls/` (`aroma_controls.c`, `aroma_dialogs.c`, `aroma_appearance_ui.c`, plus individual control widgets), and `src/libs/` (`aroma_graph.c`, `neon/blt_neon.c`, `ani_json.c`, `ani_wizard_eval.c`, etc.).
+- **Dual Configuration Frontends (Classic Edify + Declarative `ani-wizard.json`):** Authors can write either a classic `META-INF/com/google/android/aroma-config` (100% backwards-compatible) OR a modern declarative `META-INF/com/google/android/ani-wizard.json` (or invoke `wizard("...")` from Edify!). Both automatically render as:
+  - A **60–120Hz 32-Bit Touch GUI** in Custom/AOSP Recovery (`BOOTMODE=0`) and Android 10–17+ Root Apps (`BOOTMODE=1`), and
+  - A **Native C Volume Key Selector** on Android <10, headless ADB runs, `--preset`, or locked displays (`EXIT 77`).
 
 ### ZIP Directory Layout
 
@@ -364,7 +366,30 @@ endif;
 - `gotolabel("menu");` + `goto("menu");` / `back("1");`
 - `filemanager();` or `filemanager("/data/adb/modules");`
 - `install(title, desc, ico [, finish_desc])` → returns backend exit code string (`"0"` on success)
+- `wizard("META-INF/com/google/android/aroma/my-wizard.json")` → launches a declarative JSON/JSONC wizard flow from inside Edify *(New in V26.12-RC5)*
 - `reboot("onfinish");`
+
+---
+
+### 4b. Declarative Wizard Mode (`ani-wizard.json`) *(New in V26.12-RC5)*
+
+Alongside 100% backwards-compatible classic Edify (`aroma-config`), `ANI` now ships a zero-dependency **Declarative JSON/JSONC Wizard Engine** (`src/libs/ani_json.c`, `src/libs/ani_wizard_eval.c`, `src/ui/aui_wizard.c`):
+
+- **Zero-Boilerplate Auto-Detection:** Drop `META-INF/com/google/android/ani-wizard.json` (or `META-INF/com/google/android/aroma/ani-wizard.json`) into your ZIP — `ANI` detects and launches it automatically without needing an `aroma-config`! (Or call `wizard("path/in/zip.json")` from an existing `aroma-config`.)
+- **JSONC Friendly:** Supports `//` line comments, `/* ... */` block comments, trailing commas, and full UTF-8 `\uXXXX` escapes.
+- **Built-In Features:**
+  - **Top-Level Metadata & Appearance:** `title`, `version`, `author`, `device`, `theme`, `accent`, `font`, `transition`, `output_prop` (default `wizard.prop`), `output_env` (default `install.env` — POSIX single-quote escaped `export KEY='val'`, safe to `. "$AROMA_TMP/install.env"` in `customize.sh` / `update-binary-installer`!).
+  - **Shell Probes & Defaults:** Run `probes[]` once on launch (`{ "key": "android_sdk", "cmd": "getprop ro.build.version.sdk", "default": "35" }`) and pre-seed `defaults{}` + built-ins (`slot`, `bootmode`, `volkey`, `dpi`, `arch`, `ani_version`).
+  - **Conditional Logic (`visible_if`):** Supported on both pages and individual items (`==`, `!=`, `>=`, `<=`, `>`, `<`, `~=` substring, `!`, `&&`, `||`, `(...)`).
+  - **Template Interpolation (`{{key}}` / `{{key|fallback}}`):** Works in titles, subtitles, body text, and item labels.
+  - **Supported Page `type`s:** `welcome` / `viewbox`, `textbox` / `agreebox`, `selectbox` / `radio`, `checkbox`, `menubox` (with `jump_to`), `slider`, `input` / `inputbox`, `summary`, `confirm`, `alert`, `filemanager`, `install`, `reboot`.
+  - **Full Dual-Mode Parity:** Automatically renders in 60–120Hz 32-Bit Touch GUI (`BOOTMODE=0` & `BOOTMODE=1` Android 10–17+) AND Volume-Key Mode (`--volkey`) with stack-based Back navigation!
+- **Complete Working Example:** See [`docs/examples/ani-wizard.json`](docs/examples/ani-wizard.json).
+- **Static Linter & Host Unit Tests:**
+  ```sh
+  python3 build.py --check-config docs/examples/ani-wizard.json
+  gcc -std=c11 -Wall -Wextra -Werror tests/test_wizard_json.c src/libs/ani_json.c src/libs/ani_wizard_eval.c -o /tmp/test_wizard_json && /tmp/test_wizard_json
+  ```
 
 ---
 
