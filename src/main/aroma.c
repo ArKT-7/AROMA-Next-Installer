@@ -20,6 +20,7 @@
  * Main executable for AROMA Installer Binary
  *
  */
+#include <fcntl.h>
 #include <signal.h>
 #include <sys/reboot.h>
 #include <sys/stat.h>
