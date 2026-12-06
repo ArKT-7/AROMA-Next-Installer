@@ -603,12 +603,12 @@ int aroma_start_install(
           ag_draw(&hWin->c, bg, 0, 0);
           // Update Textbox
           ai_rebuildtxt(cx, chkFY, cw, chkFH);
-          int nPad    = agdp() * 2;
           int nHeight = ph + agdp() * 4;
-          int nWidth  = floor((agw() - (nPad * 2) - nHeight) / 2);
+          int nLeft = 0, nWidth = 0;
+          aui_calc_nav_geom(nHeight, &nLeft, &nWidth);
           int nY      = py - agdp() * 2;
-          imgbtn(hWin, nPad, nY, nWidth, nHeight, NULL, "Save Logs", 4, 8);
-          ACONTROLP nxtbtn = imgbtn(hWin, nPad + nWidth + nHeight, nY, nWidth, nHeight, aui_next_icon(), acfg()->text_next, 5, 6);
+          imgbtn(hWin, nLeft, nY, nWidth, nHeight, NULL, "Save Logs", 4, 8);
+          ACONTROLP nxtbtn = imgbtn(hWin, nLeft + nWidth + nHeight, nY, nWidth, nHeight, aui_next_icon(), acfg()->text_next, 5, 6);
           // ACONTROLP menubtn = imgbtn(hWin, nPad + nWidth, nY, nHeight, nHeight, aui_menu_icon(), NULL, 4, 200);
           aw_show_ex(hWin, 4, 0, nxtbtn);
         }

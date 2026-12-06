@@ -22,6 +22,8 @@ static byte g_haptics_on   = 1;
 static byte g_sound_on     = 1;
 static char g_sound_pack[64] = "ani";
 static int  g_touch_rot    = 0;   /* 0, 90, 180, 270 */
+static int  g_ui_scale     = 100; /* 100 = Balanced Auto Default */
+static int  g_font_scale   = 100; /* 100 = Balanced Auto Default */
 
 /* Backlight sysfs cache */
 static byte g_bl_probed    = 0;
@@ -57,6 +59,8 @@ byte ani_settings_get_haptics(void)  { return g_haptics_on; }
 byte ani_settings_get_sound(void)    { return g_sound_on; }
 const char * ani_settings_get_sound_pack(void) { return g_sound_pack; }
 int  ani_settings_get_touch_rot(void){ return g_touch_rot; }
+int  ani_settings_get_ui_scale(void) { return g_ui_scale; }
+int  ani_settings_get_font_scale(void) { return g_font_scale; }
 
 void ani_settings_set_haptics(byte on) {
   g_haptics_on = on ? 1 : 0;
@@ -95,6 +99,29 @@ int ani_settings_cycle_touch_rot(void) {
   int next = (g_touch_rot + 90) % 360;
   ani_settings_set_touch_rot(next);
   return next;
+}
+
+void ani_settings_set_ui_scale_nosave(int pct) {
+  if (pct < 60 || pct > 200) pct = 100;
+  g_ui_scale = pct;
+  ag_set_ui_scale(g_ui_scale);
+  aui_request_font_refresh();
+}
+
+void ani_settings_set_ui_scale(int pct) {
+  ani_settings_set_ui_scale_nosave(pct);
+  ani_settings_save();
+}
+
+void ani_settings_set_font_scale_nosave(int pct) {
+  if (pct < 60 || pct > 200) pct = 100;
+  g_font_scale = pct;
+  aui_request_font_refresh();
+}
+
+void ani_settings_set_font_scale(int pct) {
+  ani_settings_set_font_scale_nosave(pct);
+  ani_settings_save();
 }
 
 static const char * ani_font_file_for_id(const char * id) {
@@ -157,11 +184,23 @@ void ani_settings_load(void) {
     } else if (strcmp(k, "touch_rot") == 0) {
       int r = atoi(v);
       if (r == 0 || r == 90 || r == 180 || r == 270) g_touch_rot = r;
+    } else if (strcmp(k, "ui_scale") == 0) {
+      int sc = atoi(v);
+      if (sc >= 60 && sc <= 200) g_ui_scale = sc;
+    } else if (strcmp(k, "font_scale") == 0) {
+      int fs = atoi(v);
+      if (fs >= 60 && fs <= 200) g_font_scale = fs;
     }
   }
   fclose(fp);
 
   /* Apply persisted appearance choices (suppressing re-save while loading) */
+  if (g_ui_scale != 100) {
+    ani_settings_set_ui_scale_nosave(g_ui_scale);
+  }
+  if (g_font_scale != 100) {
+    ani_settings_set_font_scale_nosave(g_font_scale);
+  }
   if (saved_theme[0] != '\0' && aui_theme_exists(saved_theme)) {
     aui_set_user_theme_nosave(saved_theme);
   }
@@ -207,6 +246,8 @@ void ani_settings_save(void) {
   fprintf(fp, "sound=%d\n",      (int) g_sound_on);
   fprintf(fp, "sound_pack=%s\n", g_sound_pack[0] ? g_sound_pack : "ani");
   fprintf(fp, "touch_rot=%d\n",  g_touch_rot);
+  fprintf(fp, "ui_scale=%d\n",   g_ui_scale);
+  fprintf(fp, "font_scale=%d\n", g_font_scale);
   fclose(fp);
   chmod(path, 0644);
 }

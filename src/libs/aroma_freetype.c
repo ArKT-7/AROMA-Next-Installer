@@ -363,10 +363,23 @@ byte aft_load(const char * source_name, int size, byte isbig, char * relativeto)
     count = 10;  //-- Maximum Font per Family
   }
   
+  int fscale = ani_settings_get_font_scale();
+  if (fscale < 60 || fscale > 200) {
+    fscale = 100;
+  }
   byte m_s = size;
-  byte m_p = ceil((agdp() * m_s) / 2);
-  byte m_h = ceil(m_p * 1.1);
-  byte m_y = (m_h - m_p) * 2;
+  int calc_p = (int) ceil(((double) agdp() * (double) m_s * (double) fscale) / 200.0);
+  if (calc_p < 6) calc_p = 6;
+  if (calc_p > 240) calc_p = 240;
+  byte m_p = (byte) calc_p;
+  int calc_h = (int) ceil((double) m_p * 1.1);
+  if (calc_h < 6) calc_h = 6;
+  if (calc_h > 250) calc_h = 250;
+  byte m_h = (byte) calc_h;
+  int calc_y = (calc_h - calc_p) * 2;
+  if (calc_y < 0) calc_y = 0;
+  if (calc_y > 250) calc_y = 250;
+  byte m_y = (byte) calc_y;
   //-- Load Faces
   int i = 0;
   int c = 0;

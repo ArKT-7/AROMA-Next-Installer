@@ -524,6 +524,7 @@ byte      az_extract(const char * zpath, const char * dest);            // Extra
 char * aui_parsepropstring(char * buffer, char * key);
 char * aui_readfromzip(char * name);
 void aui_drawnav(CANVAS * bg, int x, int y, int w, int h);
+void aui_calc_nav_geom(int nav_h, int * left_x, int * btn_w);
 char * aui_getvar(char * name);
 
 
@@ -623,6 +624,10 @@ void      ag_set_rotation(int deg);         // Full Screen + UI Rotation (0, 90,
 int       ag_get_rotation(void);
 int       agdp();                           // Get Device Pixel Size (WVGA = 3, HVGA = 2)
 void      set_agdp(int dp);                 // Force Graphic Device Pixel Size
+int       ag_get_base_dp(void);             // Unscaled balanced DP for current display
+int       ag_get_ui_scale(void);            // Active UI scale percentage (100 = Balanced Auto)
+int       ag_calc_scaled_dp(int pct);       // Compute effective DP for given UI scale %
+void      ag_set_ui_scale(int pct);         // Set UI scale percentage and update active DP
 void      ag_sync_fade(int frame);          // Transition Sync - Async
 void      ag_sync_fade_wait(int frame);     // Transition Sync - Sync
 void      ag_sync_force();                  // Force to Sync
@@ -852,6 +857,7 @@ dword     aw_dispatch(AWINDOWP win);                        // Dispatch Event, M
 byte      aw_touchoncontrol(ACONTROLP ctl, int x, int y);   // Calculate Touch Position
 byte      aw_setfocus(AWINDOWP win, ACONTROLP ctl);         // Set Focus into Control
 void      aw_set_on_dialog(byte d);
+int       aw_modal_width(int pad, int max_dp);
 void      atouch_plaincalibrate();
 void      atouch_restorecalibrate();
 byte aw_calibtools(AWINDOWP parent);
@@ -889,6 +895,13 @@ void ani_settings_set_sound_pack_nosave(const char * pack);
 int  ani_settings_get_touch_rot(void);
 void ani_settings_set_touch_rot(int deg);
 int  ani_settings_cycle_touch_rot(void);
+int  ani_settings_get_ui_scale(void);
+void ani_settings_set_ui_scale(int pct);
+void ani_settings_set_ui_scale_nosave(int pct);
+int  ani_settings_get_font_scale(void);
+void ani_settings_set_font_scale(int pct);
+void ani_settings_set_font_scale_nosave(int pct);
+void aui_request_font_refresh(void);
 byte ani_brightness_available(void);
 int  ani_brightness_get_pct(void);
 byte ani_brightness_set_pct(int pct);

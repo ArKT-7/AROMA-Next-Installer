@@ -147,23 +147,23 @@ ACONTROLP imgbtn_reinit(
     h = agdp() * 20;
   }
   
+  int txtDrawW = 0;
   if (text != NULL) {
     snprintf(vtext, 64, "<b>%s</b>", text);
     
     //-- Initializing Text Metrics
     if ((isflat == 3) || (isflat == 4) || (isflat == 5)) {
-      txtw = ag_txtwidth(text, 0);
+      txtw = ag_txtwidth(vtext, 0);
       txth = ag_fontheight(0);
-      
-      if (w < ((agdp() * 22) + txtw)) {
-        w = ((agdp() * 22) + txtw);
+      if (txtw > w - (agdp() * 6)) {
+        txtw = max(w - (agdp() * 6), 0);
       }
       
-      txtx = round(w / 2) - round(((agdp() * 20) + txtw) / 2);
+      txtx = round(w / 2) - round((((img != NULL) ? (agdp() * 20) : 0) + txtw) / 2);
       txty = round(h / 2) - round(txth / 2);
     }
     else {
-      txtw = ag_txtwidth(text, 0);
+      txtw = ag_txtwidth(vtext, 0);
       txth = ag_fontheight(0);
       
       if (h < ((agdp() * 20) + txth)) {
@@ -172,6 +172,10 @@ ACONTROLP imgbtn_reinit(
       
       txtx = round(w / 2) - round(txtw / 2);
       txty = (agdp() * 16);
+    }
+    txtDrawW = min(w - (agdp() * 2), txtw + (agdp() * 2));
+    if (txtDrawW < txtw) {
+      txtDrawW = txtw;
     }
   }
   
@@ -183,8 +187,10 @@ ACONTROLP imgbtn_reinit(
   
   if ((isflat == 3) || (isflat == 4) || (isflat == 5)) {
     imgY = round(h / 2) - round(imgS / 2);
-    imgX = txtx + (agdp() * 2);
-    txtx += agdp() * 20;
+    if (img != NULL) {
+      imgX = txtx + (agdp() * 2);
+      txtx += agdp() * 20;
+    }
   }
   else {
     imgY += contentY;
@@ -197,6 +203,9 @@ ACONTROLP imgbtn_reinit(
   if (text == NULL) {
     imgX = (w - imgS) / 2;
     imgY = (h - imgS) / 2;
+  }
+  else if (img == NULL) {
+    txtx = (w - txtw) / 2;
   }
   else if (isflat == 5) {
     imgX = startX + txtw + (agdp() * 2);
@@ -249,7 +258,7 @@ ACONTROLP imgbtn_reinit(
     ag_roundgrad(&d->control, padX, padY, cw, ch, rest_bd, rest_bd, card_r);
     ag_roundgrad(&d->control, padX + 1, padY + 1, cw - 2, ch - 2, rest_bg, rest_bg, max(card_r - 1, 1));
     if (text != NULL) {
-      ag_text(&d->control, txtw, txtx, txty, vtext, acfg()->controlfg, 0);
+      ag_text(&d->control, txtDrawW, txtx, txty, vtext, acfg()->controlfg, 0);
     }
 
     ag_draw_ex(&d->control_pushed, win->bg, 0, 0, x, y, w, h);
@@ -257,7 +266,7 @@ ACONTROLP imgbtn_reinit(
     ag_roundgrad(&d->control_pushed, padX, padY, cw, ch, acfg()->selectbg, acfg()->selectbg, card_r);
     ag_roundgrad(&d->control_pushed, padX + 1, padY + 1, cw - 2, ch - 2, m3_push, m3_push, max(card_r - 1, 1));
     if (text != NULL) {
-      ag_text(&d->control_pushed, txtw, txtx, txty, vtext, acfg()->controlfg, 0);
+      ag_text(&d->control_pushed, txtDrawW, txtx, txty, vtext, acfg()->controlfg, 0);
     }
 
     /* Keep resting look on touch focus for bottom nav cards so 3-dot doesn't glow blue while idle */
@@ -267,7 +276,7 @@ ACONTROLP imgbtn_reinit(
     ag_roundgrad(&d->control_focused, padX, padY, cw, ch, foc_bd, foc_bd, card_r);
     ag_roundgrad(&d->control_focused, padX + 1, padY + 1, cw - 2, ch - 2, foc_bg, foc_bg, max(card_r - 1, 1));
     if (text != NULL) {
-      ag_text(&d->control_focused, txtw, txtx, txty, vtext, acfg()->controlfg, 0);
+      ag_text(&d->control_focused, txtDrawW, txtx, txty, vtext, acfg()->controlfg, 0);
     }
   }
   else {
@@ -287,8 +296,8 @@ ACONTROLP imgbtn_reinit(
       }
     }
     
-    ag_textf(&d->control, txtw, txtx + 1, txty + 1, vtext, acfg()->controlbg, 0);
-    ag_text(&d->control, txtw, txtx, txty, vtext, acfg()->controlfg, 0);
+    ag_textf(&d->control, txtDrawW, txtx + 1, txty + 1, vtext, acfg()->controlbg, 0);
+    ag_text(&d->control, txtDrawW, txtx, txty, vtext, acfg()->controlfg, 0);
     color pshad = ag_calpushad(acfg()->selectbg_g);
     ag_draw_ex(&d->control_pushed, win->bg, 0, 0, x, y, w, h);
     int wadd = (isflat == 2) ? 2 : 0;
@@ -304,8 +313,8 @@ ACONTROLP imgbtn_reinit(
         ag_roundgrad_ex(&d->control_pushed, 1, 1, w - 2, (h - 2) / 2, LOWORD(hl1), HIWORD(hl1), (agdp()*acfg()->btnroundsz) - 1, 1, 1, 0, 0);
       }
       
-      ag_textf(&d->control_pushed, txtw, txtx + 1, txty + 1, vtext, acfg()->selectbg_g, 0);
-      ag_text(&d->control_pushed, txtw, txtx, txty, vtext, acfg()->selectfg, 0);
+      ag_textf(&d->control_pushed, txtDrawW, txtx + 1, txty + 1, vtext, acfg()->selectbg_g, 0);
+      ag_text(&d->control_pushed, txtDrawW, txtx, txty, vtext, acfg()->selectfg, 0);
     }
     else {
       hl1 = ag_calchighlight(acfg()->controlbg, acfg()->controlbg_g);
@@ -316,8 +325,8 @@ ACONTROLP imgbtn_reinit(
         ag_roundgrad_ex(&d->control_pushed, wadd + 1, wadd + 1, w - (2 + wdel), (h - (1 + wdel)) / 2, LOWORD(hl1), HIWORD(hl1), (agdp()*acfg()->btnroundsz) - 1, 1, 1, 0, 0);
       }
       
-      ag_textf(&d->control_pushed, txtw, txtx + 1, txty + 1, vtext, acfg()->controlbg, 0);
-      ag_text(&d->control_pushed, txtw, txtx, txty, vtext, acfg()->controlfg, 0);
+      ag_textf(&d->control_pushed, txtDrawW, txtx + 1, txty + 1, vtext, acfg()->controlbg, 0);
+      ag_text(&d->control_pushed, txtDrawW, txtx, txty, vtext, acfg()->controlfg, 0);
     }
     
     //-- Draw Focused Control
@@ -331,12 +340,12 @@ ACONTROLP imgbtn_reinit(
         ag_roundgrad_ex(&d->control_focused, wadd + 1, wadd + 1, w - (wdel + 2), (h - (wdel + 2)) / 2, LOWORD(hl1), HIWORD(hl1), (agdp()*acfg()->btnroundsz) - 1, 1, 1, 0, 0);
       }
       
-      ag_textf(&d->control_focused, txtw, txtx + 1, txty + 1, vtext, acfg()->selectbg_g, 0);
-      ag_text(&d->control_focused, txtw, txtx, txty, vtext, acfg()->selectfg, 0);
+      ag_textf(&d->control_focused, txtDrawW, txtx + 1, txty + 1, vtext, acfg()->selectbg_g, 0);
+      ag_text(&d->control_focused, txtDrawW, txtx, txty, vtext, acfg()->selectfg, 0);
     }
     else {
-      ag_textf(&d->control_focused, txtw, txtx + 1, txty + 1, vtext, acfg()->controlbg, 0);
-      ag_text(&d->control_focused, txtw, txtx, txty, vtext, acfg()->controlfg, 0);
+      ag_textf(&d->control_focused, txtDrawW, txtx + 1, txty + 1, vtext, acfg()->controlbg, 0);
+      ag_text(&d->control_focused, txtDrawW, txtx, txty, vtext, acfg()->controlfg, 0);
     }
   }
   

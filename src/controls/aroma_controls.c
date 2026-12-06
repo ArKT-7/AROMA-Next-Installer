@@ -1156,6 +1156,37 @@ void aw_unmaskparent(AWINDOWP win, CANVAS * p, CANVAS * maskc, int x, int y, int
     aw_unmuteparent(win, p);
   }
 }
+
+int aw_modal_width(int pad, int max_dp) {
+  int w = agw() - (pad * 2);
+  int ref_dp = ag_get_base_dp();
+  if (agdp() > ref_dp) ref_dp = agdp();
+  int cap = ref_dp * max_dp;
+  if (cap > 0 && w > cap) {
+    w = cap;
+  }
+  return w;
+}
+
+/* Tighten vertical sheet metrics proportionally if high DPI or Landscape exceeds screen height */
+static void aw_clamp_sheet_layout(int item_cnt, int * topPad, int * pad, int * vpad, int * btnH, int * winH) {
+  if (*winH <= agh() - (agdp() * 6) || item_cnt <= 0) {
+    return;
+  }
+  *topPad = agdp() * 4;
+  *pad    = agdp() * 2;
+  *vpad   = max(1, agdp() * 2);
+  int avail = agh() - *topPad - *pad - (*vpad * item_cnt) - (agdp() * 6);
+  *btnH   = max(avail / item_cnt, ag_fontheight(0) + (agdp() * 3));
+  *winH   = *topPad + ((*btnH + *vpad) * item_cnt) + *pad;
+  if (*winH > agh() - (agdp() * 2)) {
+    *vpad = max(1, *vpad / 2);
+    avail = agh() - *topPad - *pad - (*vpad * item_cnt) - (agdp() * 2);
+    *btnH = max(avail / item_cnt, ag_fontheight(0) + (agdp() * 2));
+    *winH = *topPad + ((*btnH + *vpad) * item_cnt) + *pad;
+  }
+}
+
 static void aw_draw_dialog_border(CANVAS * c, PNGCANVASP winp, int winX, int winY, int winW, int winH, int titH) {
   (void) winp;
   if (aui_is_m3()) {
@@ -1191,9 +1222,10 @@ void aw_textdialog(AWINDOWP parent, char * titlev, char * text, char * ok_text) 
   char title[64];
   snprintf(title, 64, "%s", titlev);
   int pad   = agdp() * 4;
-  int winW  = agw() - (pad * 2);
+  int winW  = aw_modal_width(pad, 210);
+  int winX  = (agw() - winW) / 2;
   int txtW  = winW - (pad * 2);
-  int txtX  = pad * 2;
+  int txtX  = winX + pad;
   int btnH  = agdp() * 20;
   int titW  = ag_txtwidth(title, 1);
   int titH  = ag_fontheight(1) + (pad * 2);
@@ -1203,7 +1235,7 @@ void aw_textdialog(AWINDOWP parent, char * titlev, char * text, char * ok_text) 
   APNG9      titv;
   int vtitY = -1;
   int vpadB = pad;
-  int vimgX = pad * 2;
+  int vimgX = winX + pad;
   
   if (titp != NULL) {
     if (apng9_calc(titp, &titv, 1)) {
@@ -1216,8 +1248,8 @@ void aw_textdialog(AWINDOWP parent, char * titlev, char * text, char * ok_text) 
   if (winp != NULL) {
     if (apng9_calc(winp, &winv, 1)) {
       txtW = winW - (winv.l + winv.r);
-      txtX = pad  + (winv.l);
-      vimgX = pad  + (winv.l);
+      txtX = winX + winv.l;
+      vimgX = winX + winv.l;
       vpadB = winv.b;
     }
   }
@@ -1229,10 +1261,9 @@ void aw_textdialog(AWINDOWP parent, char * titlev, char * text, char * ok_text) 
   int infH    = txtH;
   //-- Calculate Window Size & Position
   int winH    = titH + infH + btnH + (pad * 2) + vpadB;
-  int winX    = pad;
   int winY    = (agh() / 2) - (winH / 2);
   //-- Calculate Title Size & Position
-  int titX    = (agw() / 2) - (titW / 2);
+  int titX    = winX + ((winW - titW) / 2);
   int titY    = winY + pad;
   
   if (vtitY != -1) {
@@ -1245,7 +1276,7 @@ void aw_textdialog(AWINDOWP parent, char * titlev, char * text, char * ok_text) 
   //-- Calculate Button Size & Position
   int btnW    = aui_is_m3() ? txtW : (winW / 2);
   int btnY    = infY + infH + pad;
-  int btnX    = aui_is_m3() ? txtX : ((agw() / 2) - (btnW / 2));
+  int btnX    = aui_is_m3() ? txtX : (winX + ((winW - btnW) / 2));
   //-- Initializing Canvas
   CANVAS alertbg;
   ag_canvas(&alertbg, agw(), agh());
@@ -1257,7 +1288,7 @@ void aw_textdialog(AWINDOWP parent, char * titlev, char * text, char * ok_text) 
     ag_roundgrad(&alertbg, winX, winY, winW, winH, acfg_var.dialogbg, acfg_var.dialogbg, m3r);
     ag_roundgrad_ex(&alertbg, winX, winY, winW, titH, acfg_var.dlgtitlebg, acfg_var.dlgtitlebg, m3r, 1, 1, 0, 0);
     ag_rect(&alertbg, winX, winY + titH - 1, winW, 1, acfg_var.border);
-    ag_text(&alertbg, titW, titX, titY, title, acfg_var.dlgtitlefg, 1);
+    ag_text(&alertbg, titW + (agdp() * 2), titX, titY, title, acfg_var.dlgtitlefg, 1);
   }
   else {
     //-- Draw Window
@@ -1272,8 +1303,8 @@ void aw_textdialog(AWINDOWP parent, char * titlev, char * text, char * ok_text) 
     }
     aw_draw_dialog_border(&alertbg, winp, winX, winY, winW, winH, titH);
     
-    ag_textf(&alertbg, titW, titX + 1, titY + 1, title, acfg_var.dlgtitlebg_g, 1);
-    ag_text(&alertbg, titW, titX, titY, title, acfg_var.dlgtitlefg, 1);
+    ag_textf(&alertbg, titW + (agdp() * 2), titX + 1, titY + 1, title, acfg_var.dlgtitlebg_g, 1);
+    ag_text(&alertbg, titW + (agdp() * 2), titX, titY, title, acfg_var.dlgtitlefg, 1);
   }
   AWINDOWP hWin   = aw(&alertbg);
   actext(hWin, txtX, txtY, txtW, txtH, text, 0);
@@ -1317,9 +1348,10 @@ void aw_alert(AWINDOWP parent, char * titlev, char * textv, char * img, char * o
   snprintf(title, sizeof(title), "%s", titlev);
   snprintf(text, sizeof(text), "%s", textv);
   int pad   = agdp() * 4;
-  int winW  = agw() - (pad * 2);
+  int winW  = aw_modal_width(pad, 210);
+  int winX  = (agw() - winW) / 2;
   int txtW  = winW - (pad * 2);
-  int txtX  = pad * 2;
+  int txtX  = winX + pad;
   int btnH  = agdp() * 20;
   int titW  = ag_txtwidth(title, 1);
   int titH  = ag_fontheight(1) + (pad * 2);
@@ -1329,7 +1361,7 @@ void aw_alert(AWINDOWP parent, char * titlev, char * textv, char * img, char * o
   APNG9      titv;
   int vtitY = -1;
   int vpadB = -1;
-  int vimgX = pad * 2;
+  int vimgX = winX + pad;
   
   if (titp != NULL) {
     if (apng9_calc(titp, &titv, 1)) {
@@ -1342,8 +1374,8 @@ void aw_alert(AWINDOWP parent, char * titlev, char * textv, char * img, char * o
   if (winp != NULL) {
     if (apng9_calc(winp, &winv, 1)) {
       txtW = winW - (winv.l + winv.r);
-      txtX = pad  + (winv.l);
-      vimgX = pad  + (winv.l);
+      txtX = winX + winv.l;
+      vimgX = winX + winv.l;
       vpadB = winv.b;
     }
   }
@@ -1372,10 +1404,9 @@ void aw_alert(AWINDOWP parent, char * titlev, char * textv, char * img, char * o
     winH    = titH + infH + btnH + (pad * 2) + vpadB;
   }
   
-  int winX    = pad;
   int winY    = (agh() / 2) - (winH / 2);
   //-- Calculate Title Size & Position
-  int titX    = (agw() / 2) - (titW / 2);
+  int titX    = winX + ((winW - titW) / 2);
   int titY    = winY + pad;
   
   if (vtitY != -1) {
@@ -1389,7 +1420,7 @@ void aw_alert(AWINDOWP parent, char * titlev, char * textv, char * img, char * o
   //-- Calculate Button Size & Position
   int btnW    = aui_is_m3() ? (winW - (pad * 2)) : (winW / 2);
   int btnY    = infY + infH + pad;
-  int btnX    = aui_is_m3() ? (winX + pad) : ((agw() / 2) - (btnW / 2));
+  int btnX    = aui_is_m3() ? (winX + pad) : (winX + ((winW - btnW) / 2));
   //-- Initializing Canvas
   CANVAS alertbg;
   ag_canvas(&alertbg, agw(), agh());
@@ -1401,7 +1432,7 @@ void aw_alert(AWINDOWP parent, char * titlev, char * textv, char * img, char * o
     ag_roundgrad(&alertbg, winX, winY, winW, winH, acfg_var.dialogbg, acfg_var.dialogbg, m3r);
     ag_roundgrad_ex(&alertbg, winX, winY, winW, titH, acfg_var.dlgtitlebg, acfg_var.dlgtitlebg, m3r, 1, 1, 0, 0);
     ag_rect(&alertbg, winX, winY + titH - 1, winW, 1, acfg_var.border);
-    ag_text(&alertbg, titW, titX, titY, title, acfg_var.dlgtitlefg, 1);
+    ag_text(&alertbg, titW + (agdp() * 2), titX, titY, title, acfg_var.dlgtitlefg, 1);
   }
   else {
     //-- Draw Window
@@ -1416,8 +1447,8 @@ void aw_alert(AWINDOWP parent, char * titlev, char * textv, char * img, char * o
     }
     aw_draw_dialog_border(&alertbg, winp, winX, winY, winW, winH, titH);
     
-    ag_textf(&alertbg, titW, titX + 1, titY + 1, title, acfg_var.dlgtitlebg_g, 1);
-    ag_text(&alertbg, titW, titX, titY, title, acfg_var.dlgtitlefg, 1);
+    ag_textf(&alertbg, titW + (agdp() * 2), titX + 1, titY + 1, title, acfg_var.dlgtitlebg_g, 1);
+    ag_text(&alertbg, titW + (agdp() * 2), titX, titY, title, acfg_var.dlgtitlefg, 1);
   }
   
   //-- Draw Image
@@ -1467,9 +1498,10 @@ byte aw_confirm(AWINDOWP parent, char * titlev, char * textv, char * img, char *
   snprintf(title, sizeof(title), "%s", titlev);
   snprintf(text, sizeof(text), "%s", textv);
   int pad   = agdp() * 4;
-  int winW  = agw() - (pad * 2);
+  int winW  = aw_modal_width(pad, 210);
+  int winX  = (agw() - winW) / 2;
   int txtW  = winW - (pad * 2);
-  int txtX  = pad * 2;
+  int txtX  = winX + pad;
   int btnH  = agdp() * 20;
   int titW  = ag_txtwidth(title, 1);
   int titH  = ag_fontheight(1) + (pad * 2);
@@ -1479,7 +1511,7 @@ byte aw_confirm(AWINDOWP parent, char * titlev, char * textv, char * img, char *
   APNG9      titv;
   int vtitY = -1;
   int vpadB = -1;
-  int vimgX = pad * 2;
+  int vimgX = winX + pad;
   
   if (titp != NULL) {
     if (apng9_calc(titp, &titv, 1)) {
@@ -1492,8 +1524,8 @@ byte aw_confirm(AWINDOWP parent, char * titlev, char * textv, char * img, char *
   if (winp != NULL) {
     if (apng9_calc(winp, &winv, 1)) {
       txtW = winW - (winv.l + winv.r);
-      txtX = pad  + (winv.l);
-      vimgX = pad  + (winv.l);
+      txtX = winX + winv.l;
+      vimgX = winX + winv.l;
       vpadB = winv.b;
     }
   }
@@ -1522,10 +1554,9 @@ byte aw_confirm(AWINDOWP parent, char * titlev, char * textv, char * img, char *
     winH    = titH + infH + btnH + (pad * 2) + vpadB;
   }
   
-  int winX    = pad;
   int winY    = (agh() / 2) - (winH / 2);
   //-- Calculate Title Size & Position
-  int titX    = (agw() / 2) - (titW / 2);
+  int titX    = winX + ((winW - titW) / 2);
   int titY    = winY + pad;
   
   if (vtitY != -1) {
@@ -1552,7 +1583,7 @@ byte aw_confirm(AWINDOWP parent, char * titlev, char * textv, char * img, char *
     ag_roundgrad(&alertbg, winX, winY, winW, winH, acfg_var.dialogbg, acfg_var.dialogbg, m3r);
     ag_roundgrad_ex(&alertbg, winX, winY, winW, titH, acfg_var.dlgtitlebg, acfg_var.dlgtitlebg, m3r, 1, 1, 0, 0);
     ag_rect(&alertbg, winX, winY + titH - 1, winW, 1, acfg_var.border);
-    ag_text(&alertbg, titW, titX, titY, title, acfg_var.dlgtitlefg, 1);
+    ag_text(&alertbg, titW + (agdp() * 2), titX, titY, title, acfg_var.dlgtitlefg, 1);
   }
   else {
     //-- Draw Window
@@ -1567,8 +1598,8 @@ byte aw_confirm(AWINDOWP parent, char * titlev, char * textv, char * img, char *
     }
     aw_draw_dialog_border(&alertbg, winp, winX - 1, winY - 1, winW + 2, winH + 2, titH + 1);
     
-    ag_textf(&alertbg, titW, titX + 1, titY + 1, title, acfg_var.dlgtitlebg_g, 1);
-    ag_text(&alertbg, titW, titX, titY, title, acfg_var.dlgtitlefg, 1);
+    ag_textf(&alertbg, titW + (agdp() * 2), titX + 1, titY + 1, title, acfg_var.dlgtitlebg_g, 1);
+    ag_text(&alertbg, titW + (agdp() * 2), titX, titY, title, acfg_var.dlgtitlefg, 1);
   }
   
   //-- Draw Image
@@ -2232,28 +2263,29 @@ static byte aw_live_picker_loop(
       listH      = (agh() * height_pct) / 100;
       if (listH > maxLH && maxLH > agdp() * 40) listH = maxLH;
 
-      int winW = agw();
+      int winW = aw_modal_width(0, 240);
       int winH = topPad + titH + listH + pad + btnH + pad;
-      int winX = 0;
+      int winX = (agw() - winW) / 2;
       int winY = agh() - winH;
       last_winX = winX; last_winY = winY; last_winW = winW; last_winH = winH;
 
       aw_draw_bottom_sheet_bg(&alertbg, winX, winY, winW, winH);
-      ag_text(&alertbg, titW, (agw() - titW) / 2, winY + topPad, title, acfg_var.dlgtitlefg, 1);
+      ag_text(&alertbg, titW + (agdp() * 2), winX + ((winW - titW) / 2), winY + topPad, title, acfg_var.dlgtitlefg, 1);
 
       /* Align acmenu cards pixel-for-pixel with Done button (compensating acmenu's internal agdp()*4 margin) */
       int m3_inset = pad - (agdp() * 4);
       if (m3_inset < 0) m3_inset = 0;
-      listX = m3_inset;
+      listX = winX + m3_inset;
       listW = winW - (m3_inset * 2);
       listY = winY + topPad + titH;
-      btnX  = pad;
+      btnX  = winX + pad;
       btnW  = winW - (pad * 2);
       btnY  = listY + listH + pad;
     }
     else {
       int pad  = agdp() * 4;
-      int winW = agw() - (pad * 2);
+      int winW = aw_modal_width(pad, 210);
+      int winX = (agw() - winW) / 2;
       int titH = ag_fontheight(1) + (pad * 2);
 
       PNGCANVASP winp = atheme("img.dialog");
@@ -2261,7 +2293,7 @@ static byte aw_live_picker_loop(
       APNG9 winv, titv;
       int vtitY = -1;
       int vpadB = pad;
-      listX = pad * 2;
+      listX = winX + pad;
       listW = winW - (pad * 2);
       int tit_id = atheme_id("img.dialog.titlebar");
       int dlg_id = atheme_id("img.dialog");
@@ -2273,15 +2305,14 @@ static byte aw_live_picker_loop(
       }
       if (winp != NULL && dlg_id >= 0 && acfg_var.theme_9p[dlg_id] && apng9_calc(winp, &winv, 1)) {
         listW = winW - (winv.l + winv.r);
-        listX = pad + winv.l;
+        listX = winX + winv.l;
         vpadB = winv.b;
       }
 
       listH = (agh() * height_pct) / 100;
       int winH  = titH + listH + btnH + (pad * 2) + vpadB;
-      int winX  = pad;
       int winY  = (agh() / 2) - (winH / 2);
-      int titX  = (agw() / 2) - (titW / 2);
+      int titX  = winX + ((winW - titW) / 2);
       int titY  = (vtitY != -1) ? (winY + vtitY) : (winY + pad);
       listY = winY + titH + pad;
       btnX  = listX;
@@ -2297,8 +2328,8 @@ static byte aw_live_picker_loop(
         ag_roundgrad_ex(&alertbg, winX, winY, winW, titH, acfg_var.dlgtitlebg, acfg_var.dlgtitlebg_g, acfg_var.roundsz * agdp(), 1, 1, 0, 0);
       }
       aw_draw_dialog_border(&alertbg, winp, winX, winY, winW, winH, titH);
-      ag_textf(&alertbg, titW, titX + 1, titY + 1, title, acfg_var.dlgtitlebg_g, 1);
-      ag_text(&alertbg, titW, titX, titY, title, acfg_var.dlgtitlefg, 1);
+      ag_textf(&alertbg, titW + (agdp() * 2), titX + 1, titY + 1, title, acfg_var.dlgtitlebg_g, 1);
+      ag_text(&alertbg, titW + (agdp() * 2), titX, titY, title, acfg_var.dlgtitlefg, 1);
     }
 
     AWINDOWP hWin = aw(&alertbg);
@@ -2485,6 +2516,82 @@ static byte aw_font_dialog(AWINDOWP parent) {
   return aw_live_picker_loop(parent, "Fonts (Live Preview)", avail_titles, avail_descs, avail_cnt, active_idx, 56, aw_apply_font_cb, &fctx);
 }
 
+static void aw_apply_ui_scale_cb(int pick, void * ctx) {
+  const int * pcts = (const int *) ctx;
+  ani_settings_set_ui_scale(pcts[pick]);
+}
+
+static byte aw_ui_scale_dialog(AWINDOWP parent) {
+  static const struct {
+    int pct;
+    const char * name;
+    const char * note;
+  } presets[] = {
+    { 75,  "Compact (75%)",      "Denser layout with extra screen space" },
+    { 85,  "Small (85%)",        "Slightly smaller controls and spacing" },
+    { 100, "Balanced (Default)", "Auto-tuned for your display" },
+    { 118, "Large (118%)",       "Comfortable larger buttons and padding" },
+    { 135, "Extra Large (135%)", "Big high-legibility layout" },
+    { 160, "Max (160%)",         "Classic oversized tablet/phone scaling" }
+  };
+  int cnt = (int)(sizeof(presets) / sizeof(presets[0]));
+  int pcts[8];
+  char tbufs[8][64];
+  char dbufs[8][96];
+  const char * titles[8];
+  const char * descs[8];
+  int cur = ani_settings_get_ui_scale();
+  int active_idx = 2;
+  int i;
+  for (i = 0; i < cnt; i++) {
+    pcts[i] = presets[i].pct;
+    snprintf(tbufs[i], sizeof(tbufs[i]), "%s", presets[i].name);
+    snprintf(dbufs[i], sizeof(dbufs[i]), "%s (%ddp)", presets[i].note, ag_calc_scaled_dp(presets[i].pct));
+    titles[i] = tbufs[i];
+    descs[i]  = dbufs[i];
+    if (cur == presets[i].pct) {
+      active_idx = i;
+    }
+  }
+  return aw_live_picker_loop(parent, "UI Scale / DPI (Live)", titles, descs, cnt, active_idx, 52, aw_apply_ui_scale_cb, (void *) pcts);
+}
+
+static void aw_apply_font_scale_cb(int pick, void * ctx) {
+  const int * pcts = (const int *) ctx;
+  ani_settings_set_font_scale(pcts[pick]);
+}
+
+static byte aw_font_scale_dialog(AWINDOWP parent) {
+  static const struct {
+    int pct;
+    const char * title;
+    const char * desc;
+  } presets[] = {
+    { 80,  "Compact (80%)",           "Smaller dense text for maximum content" },
+    { 90,  "Small (90%)",             "Slightly tighter body & header text" },
+    { 100, "Balanced (Default 100%)", "Recommended default font sizing" },
+    { 112, "Large (112%)",            "Slightly larger comfortable reading" },
+    { 125, "Extra Large (125%)",      "High-visibility larger text" },
+    { 140, "Huge (140%)",             "Maximum accessibility text size" }
+  };
+  int cnt = (int)(sizeof(presets) / sizeof(presets[0]));
+  int pcts[8];
+  const char * titles[8];
+  const char * descs[8];
+  int cur = ani_settings_get_font_scale();
+  int active_idx = 2;
+  int i;
+  for (i = 0; i < cnt; i++) {
+    pcts[i]   = presets[i].pct;
+    titles[i] = presets[i].title;
+    descs[i]  = presets[i].desc;
+    if (cur == presets[i].pct) {
+      active_idx = i;
+    }
+  }
+  return aw_live_picker_loop(parent, "Font Size (Live)", titles, descs, cnt, active_idx, 52, aw_apply_font_scale_cb, (void *) pcts);
+}
+
 static void aw_apply_transition_cb(int pick, void * ctx) {
   const char ** ids = (const char **) ctx;
   aui_set_user_transition(ids[pick]);
@@ -2583,12 +2690,14 @@ static byte aw_sound_pack_dialog(AWINDOWP parent) {
 static void aw_draw_bottom_sheet_bg(CANVAS * cv, int winX, int winY, int winW, int winH) {
   if (aui_is_m3()) {
     int r = agdp() * 10;
-    ag_roundgrad_ex(cv, winX, winY - 1, winW, winH + 1, acfg_var.border, acfg_var.border, r, 1, 1, 0, 0);
+    int bx = (winX > 0) ? (winX - 1) : winX;
+    int bw = (winX > 0) ? (winW + 2) : winW;
+    ag_roundgrad_ex(cv, bx, winY - 1, bw, winH + 1, acfg_var.border, acfg_var.border, r, 1, 1, 0, 0);
     ag_roundgrad_ex(cv, winX, winY, winW, winH, acfg_var.dialogbg, acfg_var.dialogbg, r, 1, 1, 0, 0);
     /* Material 3 centered drag-handle pill */
     int hw = agdp() * 24;
     int hh = max(agdp() * 2, 4);
-    int hx = (agw() - hw) / 2;
+    int hx = winX + ((winW - hw) / 2);
     int hy = winY + (agdp() * 4);
     ag_roundgrad(cv, hx, hy, hw, hh, acfg_var.border, acfg_var.border, hh / 2);
   }
@@ -2606,12 +2715,19 @@ static void aw_brightness_dialog(AWINDOWP parent) {
   ag_rectopa(agc(), 0, 0, agw(), agh(), 0x0000, 180);
 
   int pad    = agdp() * 5;
-  int winW   = agw() - (pad * 2);
+  int winW   = aw_modal_width(pad, 210);
   int titH   = ag_fontheight(1) + (pad * 2);
   int cardH  = ag_fontheight(1) + ag_fontheight(0) + (agdp() * 34);
   int btnH   = agdp() * 20;
   int winH   = titH + cardH + (btnH * 2) + (pad * 5);
-  int winX   = pad;
+  if (winH > agh() - (pad * 2)) {
+    pad   = agdp() * 3;
+    titH  = ag_fontheight(1) + (pad * 2);
+    cardH = ag_fontheight(1) + ag_fontheight(0) + (agdp() * 24);
+    btnH  = agdp() * 16;
+    winH  = titH + cardH + (btnH * 2) + (pad * 5);
+  }
+  int winX   = (agw() - winW) / 2;
   int winY   = (agh() - winH) / 2;
   int inX    = winX + pad;
   int inW    = winW - (pad * 2);
@@ -2675,16 +2791,18 @@ static void aw_presets_submenu(AWINDOWP parent) {
   int topPad = aui_is_m3() ? (agdp() * 10) : (agdp() * 2);
   int vpad   = aui_is_m3() ? (agdp() * 3) : (agdp() * 1);
   int winH   = topPad + ((btnH + vpad) * item_cnt) + pad;
-  int winW   = agw();
+  aw_clamp_sheet_layout(item_cnt, &topPad, &pad, &vpad, &btnH, &winH);
+  int winW   = aw_modal_width(0, 240);
+  int winX   = (agw() - winW) / 2;
   int winY   = agh() - winH;
   int btnY   = winY + topPad;
-  int btnX   = pad;
+  int btnX   = winX + pad;
   int btnW   = winW - (pad * 2);
 
   CANVAS bg;
   ag_canvas(&bg, agw(), agh());
   ag_draw(&bg, agc(), 0, 0);
-  aw_draw_bottom_sheet_bg(&bg, 0, winY, winW, winH);
+  aw_draw_bottom_sheet_bg(&bg, winX, winY, winW, winH);
 
   AWINDOWP hWin = aw(&bg);
   acbutton(hWin, btnX, btnY + ((btnH + vpad) * 0), btnW, btnH, "Save Current Preset (.anipreset)", 0, 21);
@@ -2743,22 +2861,15 @@ static byte aw_themes_submenu(AWINDOWP parent) {
     byte has_bl  = ani_brightness_available();
     byte has_hap = ani_haptics_available();
     byte has_snd = ani_audio_reprobe_now();
-    int item_cnt = 7 + (has_bl ? 1 : 0) + (has_hap ? 1 : 0);
+    int item_cnt = 9 + (has_bl ? 1 : 0) + (has_hap ? 1 : 0);
     int btnH   = agdp() * 20;
     int pad    = aui_is_m3() ? (agdp() * 5) : (agdp() * 2);
     int topPad = aui_is_m3() ? (agdp() * 10) : (agdp() * 2);
     int vpad   = aui_is_m3() ? (agdp() * 3) : (agdp() * 1);
     int winH   = topPad + ((btnH + vpad) * item_cnt) + pad;
-    if (winH > agh() - (agdp() * 10)) {
-      /* Compact vertical spacing in Landscape / short screens */
-      topPad = agdp() * 5;
-      pad    = agdp() * 3;
-      vpad   = agdp() * 2;
-      btnH   = max((agh() - topPad - pad - (vpad * item_cnt) - (agdp() * 8)) / item_cnt, agdp() * 12);
-      winH   = topPad + ((btnH + vpad) * item_cnt) + pad;
-    }
-    int winW   = agw();
-    int winX   = 0;
+    aw_clamp_sheet_layout(item_cnt, &topPad, &pad, &vpad, &btnH, &winH);
+    int winW   = aw_modal_width(0, 240);
+    int winX   = (agw() - winW) / 2;
     int winY   = agh() - winH;
     int btnY   = winY + topPad;
     int btnX   = winX + pad;
@@ -2769,9 +2880,11 @@ static byte aw_themes_submenu(AWINDOWP parent) {
     ag_draw(&alertbg, agc(), 0, 0);
     aw_draw_bottom_sheet_bg(&alertbg, winX, winY, winW, winH);
 
-    char lbl_theme[96], lbl_accent[96], lbl_font[96], lbl_tr[96], lbl_bl[96];
-    char lbl_hap[96], lbl_snd[96], lbl_rot[96];
+    char lbl_theme[96], lbl_accent[96], lbl_font[96], lbl_scale[96], lbl_fsize[96];
+    char lbl_tr[96], lbl_bl[96], lbl_hap[96], lbl_snd[96], lbl_rot[96];
     int cur_rot = ani_settings_get_touch_rot();
+    int cur_scale = ani_settings_get_ui_scale();
+    int cur_fsize = ani_settings_get_font_scale();
     const char * rot_name = (cur_rot == 90) ? "90 deg (Landscape)"
                           : (cur_rot == 180) ? "180 deg (Inverted)"
                           : (cur_rot == 270) ? "270 deg (Landscape R)"
@@ -2779,6 +2892,18 @@ static byte aw_themes_submenu(AWINDOWP parent) {
     snprintf(lbl_theme,  sizeof(lbl_theme),  "Theme: %s",          aw_theme_display_name(acfg_var.themename));
     snprintf(lbl_accent, sizeof(lbl_accent), "Accent Color: %s",   aw_accent_display_name(aui_get_user_accent()));
     snprintf(lbl_font,   sizeof(lbl_font),   "Font: %s",           aw_font_display_name(aui_get_user_font()));
+    if (cur_scale == 100) {
+      snprintf(lbl_scale, sizeof(lbl_scale), "UI Scale (DPI): Balanced (%ddp)", agdp());
+    }
+    else {
+      snprintf(lbl_scale, sizeof(lbl_scale), "UI Scale (DPI): %d%% (%ddp)", cur_scale, agdp());
+    }
+    if (cur_fsize == 100) {
+      snprintf(lbl_fsize, sizeof(lbl_fsize), "Font Size: Balanced (100%%)");
+    }
+    else {
+      snprintf(lbl_fsize, sizeof(lbl_fsize), "Font Size: %d%%", cur_fsize);
+    }
     snprintf(lbl_tr,     sizeof(lbl_tr),     "Transition: %s",     aw_transition_display_name(aui_get_user_transition()));
     snprintf(lbl_bl,     sizeof(lbl_bl),     "Brightness: %d%%",   ani_brightness_get_pct());
     snprintf(lbl_hap,    sizeof(lbl_hap),    "Haptics: %s",        ani_settings_get_haptics() ? "ON" : "OFF");
@@ -2791,6 +2916,8 @@ static byte aw_themes_submenu(AWINDOWP parent) {
     acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_theme,  0, 15);
     acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_accent, 0, 19);
     acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_font,   0, 16);
+    acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_scale,  0, 24);
+    acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_fsize,  0, 25);
     acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_tr,     0, 18);
     if (has_bl) {
       acbutton(hWin, btnX, btnY + ((btnH + vpad) * row++), btnW, btnH, lbl_bl,   0, 20);
@@ -2818,6 +2945,8 @@ static byte aw_themes_submenu(AWINDOWP parent) {
         case 21: pick = 6; ondispatch = 0; break;
         case 22: pick = 7; ondispatch = 0; break;
         case 23: pick = 8; ondispatch = 0; break;
+        case 24: pick = 10; ondispatch = 0; break;
+        case 25: pick = 11; ondispatch = 0; break;
       }
     }
 
@@ -2834,6 +2963,20 @@ static byte aw_themes_submenu(AWINDOWP parent) {
     }
     else if (pick == 2) {
       if (aw_font_dialog(parent)) any_changed = 1;
+    }
+    else if (pick == 10) {
+      if (aw_ui_scale_dialog(parent)) {
+        any_changed = 1;
+        aw_reopen_appearance = 1;
+        keep_hub = 0;
+      }
+    }
+    else if (pick == 11) {
+      if (aw_font_scale_dialog(parent)) {
+        any_changed = 1;
+        aw_reopen_appearance = 1;
+        keep_hub = 0;
+      }
     }
     else if (pick == 3) {
       aw_transition_dialog(parent);
@@ -2881,8 +3024,9 @@ byte aw_showmenu(AWINDOWP parent) {
   int topPad = aui_is_m3() ? (agdp() * 10) : (agdp() * 2);
   int vpad   = aui_is_m3() ? (agdp() * 3) : (agdp() * 1);
   int winH   = topPad + ((btnH + vpad) * item_cnt) + pad;
-  int winW   = agw();
-  int winX   = 0;
+  aw_clamp_sheet_layout(item_cnt, &topPad, &pad, &vpad, &btnH, &winH);
+  int winW   = aw_modal_width(0, 240);
+  int winX   = (agw() - winW) / 2;
   int winY   = agh() - winH;
   int btnY   = winY + topPad;
   int btnX   = winX + pad;
